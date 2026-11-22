@@ -1,0 +1,2 @@
+-- functions.sql
+-- Stats functions and the unified price view.

@@ -1,0 +1,94 @@
+# stocknet
+
+A command-line stock portfolio and social network app, written in C++20 on
+PostgreSQL 19 with [libpqxx](https://github.com/jtv/libpqxx).
+
+## Layout
+
+```
+Makefile            build rules (sources: src/*.cpp, objects: build/, binary: bin/stocknet)
+sql/schema.sql      tables and constraints
+sql/load.sql        bulk-loads the CSV data
+sql/functions.sql   stats functions and the unified price view
+sql/indexes.sql     extra indexes
+src/                application code
+scripts/reset_db.sh rebuilds the database from scratch
+docs/               design notes (DESIGN_CHANGES.md)
+report/             write-up
+```
+
+## Requirements
+
+- A C++20 compiler (g++ 10+ or clang++ 13+)
+- PostgreSQL 19 (assumed at `/data/pg19`)
+- libpqxx and libpq (linked with `-lpqxx -lpq`)
+
+## Build
+
+```sh
+make            # builds bin/stocknet
+make run        # builds and runs
+make clean      # removes build/ and bin/
+```
+
+If PostgreSQL is installed somewhere other than `/data/pg19`, override it:
+
+```sh
+make PG_HOME=/path/to/pgsql
+```
+
+## Environment variables
+
+The app connects with an empty connection string, so libpq reads all settings
+from the environment:
+
+| Variable     | Purpose                                     |
+|--------------|---------------------------------------------|
+| `PGDATABASE` | database name (required)                    |
+| `PGUSER`     | database user (required)                    |
+| `PGHOST`     | server host or socket dir (default: local)  |
+| `PGPORT`     | server port (default: 5432)                 |
+| `PG_HOME`    | PostgreSQL install used by `reset_db.sh` (default `/data/pg19`) |
+
+Example:
+
+```sh
+export PGDATABASE=stocknet
+export PGUSER=$USER
+```
+
+## Resetting the database
+
+`scripts/reset_db.sh` drops and recreates `$PGDATABASE`, runs
+`sql/schema.sql`, and then runs `sql/load.sql` on the historical price CSV:
+
+```sh
+scripts/reset_db.sh /data/SP500History.csv
+```
+
+The CSV's absolute path is passed to `load.sql` as the psql variable `csv`.
+`load.sql` uses server-side `COPY`, so the server's OS user must be able to
+read the file (for example, keep it under `/data`). `PGUSER` also needs
+superuser or the `pg_read_server_files` role. CSV files are not committed (see
+`.gitignore`).
+
+The script refuses to drop `postgres`, `template0` or `template1`.
+
+## Branch workflow
+
+- `main` always builds and runs against a freshly reset database.
+- Do new work on a short-lived branch off `main`, named by area, for example
+  `feature/portfolio`, `feature/friends`, `fix/load-dates`, `sql/indexes`.
+- Keep commits small, and rebase on `main` before opening a pull request.
+- Before merging, run `make` cleanly and run `scripts/reset_db.sh` on a scratch
+  database.
+- Merge through a pull request, then delete the branch.
+
+```sh
+git switch main && git pull
+git switch -c feature/portfolio
+# ...work, commit...
+git push -u origin feature/portfolio
+# open a PR, review, merge, then:
+git switch main && git pull && git branch -d feature/portfolio
+```
