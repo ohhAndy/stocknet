@@ -177,13 +177,20 @@ bob "Friend removed." 6 alice
 alice "No friends yet." 7
 bob "No friends yet." 7
 expect_sql 0 "SELECT count(*) FROM Friendships WHERE status = 'ACCEPTED' AND 'alice' IN (requester, requestee)"
+expect_sql "alice|bob|REMOVED" "SELECT requester, requestee, status FROM Friendships"
+alice "bob removed you as a friend. You can send another in 5 minutes." 4 bob
+sql -c "UPDATE Friendships SET updated_at = now() - interval '6 minutes'"
+alice "Friend request sent." 4 bob
+bob "Request accepted." 5 alice y
+alice "Friend removed." 6 bob
+bob "alice removed you as a friend. You can send another in 5 minutes." 4 alice
 alice "Friend request sent." 4 bob
 bob "Request rejected." 5 alice n
 sql -c "UPDATE Friendships SET updated_at = now() - interval '4 minutes 30 seconds'"
-alice "You can send another in 1 minute." 4 bob
+alice "bob rejected your last request. You can send another in 1 minute." 4 bob
 sql -c "UPDATE Friendships SET updated_at = now() - interval '6 minutes'"
 alice "Friend request sent." 4 bob
-ok "Friend removal, rejection cooldown and cooldown expiry"
+ok "Friend removal and rejection cooldowns, remover exempt, cooldown expiry"
 
 # ---------------------------------------------------------------------------
 # Portfolios, market data, stats, reviews

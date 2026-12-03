@@ -171,7 +171,9 @@ CREATE TABLE Reviews (
 --   REJECTED  requestee rejected; the rejected requester may resend to the
 --             same person when updated_at <= now() - 5 min. The requestee
 --             may send a request right away.
---   REMOVED   either side unfriended; either may send a request right away
+--   REMOVED   unfriended. The app stores the removed user as requester and
+--             the remover as requestee; the removed user may send a new
+--             request when updated_at <= now() - 5 min, the remover right away.
 -- On a new request for an existing pair, the app UPDATEs the row
 -- (requester, requestee, status = 'PENDING', updated_at = now()).
 -- ---------------------------------------------------------------------------

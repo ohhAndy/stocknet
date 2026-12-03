@@ -36,10 +36,14 @@ void send_request(pqxx::connection& database, const Session& login, std::istream
     case db::FriendRequestStatus::AlreadyFriends:
         screen << "You and " << friend_name << " are already friends.\n";
         break;
-    case db::FriendRequestStatus::Cooldown: {
+    case db::FriendRequestStatus::RejectedCooldown:
+    case db::FriendRequestStatus::RemovedCooldown: {
         const int minutes = (result.wait_seconds + 59) / 60;  // round up
-        screen << friend_name << " rejected your last request. You can send another in "
-               << minutes << (minutes == 1 ? " minute" : " minutes") << ".\n";
+        screen << friend_name
+               << (result.status == db::FriendRequestStatus::RejectedCooldown
+                       ? " rejected your last request."
+                       : " removed you as a friend.")
+               << " You can send another in " << minutes << (minutes == 1 ? " minute" : " minutes") << ".\n";
         break;
     }
     }

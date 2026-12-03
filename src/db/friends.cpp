@@ -51,10 +51,10 @@ FriendRequestResult send_friend_request(pqxx::connection& database,
                                       : FriendRequestStatus::AlreadyReceived};
     }
 
-    // Only a rejected requester waits 5 minutes before asking the same person
-    // again. The person who rejected, and either side after an unfriend, may
-    // send a request right away.
-    if (state == "REJECTED" && last_sender == sender) {
+    // After a rejection or an unfriend the row's requester is the person who
+    // was turned down or removed. Only they wait 5 minutes before asking the
+    // same person again; the other side may send a request right away.
+    if ((state == "REJECTED" || state == "REMOVED") && last_sender == sender) {
         const pqxx::result wait_check = action.exec_params(
             "SELECT ceil(extract(epoch FROM $1::timestamptz + interval '5 minutes' - now()))::int "
             "       AS wait_seconds",
@@ -62,7 +62,9 @@ FriendRequestResult send_friend_request(pqxx::connection& database,
         const int wait_seconds = wait_check[0]["wait_seconds"].as<int>();
         if (wait_seconds > 0) {
             action.abort();
-            return {FriendRequestStatus::Cooldown, wait_seconds};
+            return {state == "REJECTED" ? FriendRequestStatus::RejectedCooldown
+                                        : FriendRequestStatus::RemovedCooldown,
+                    wait_seconds};
         }
     }
 
@@ -95,19 +97,21 @@ bool respond_friend_request(pqxx::connection& database,
 }
 
 bool remove_friendship(pqxx::connection& database,
-                       const std::string& first_user,
-                       const std::string& second_user) {
-    if (first_user == second_user) return false;
+                       const std::string& remover,
+                       const std::string& removed_user) {
+    if (remover == removed_user) return false;
 
+    // Store the removed user as requester, so the cooldown check in
+    // send_friend_request applies to them and not to the remover.
     pqxx::work action{database};
     const pqxx::result result = action.exec_params(
         "UPDATE Friendships "
-        "SET status = 'REMOVED', updated_at = now() "
+        "SET status = 'REMOVED', requester = $2, requestee = $1, updated_at = now() "
         "WHERE LEAST(requester, requestee) = LEAST($1, $2) "
         "  AND GREATEST(requester, requestee) = GREATEST($1, $2) "
         "  AND status = 'ACCEPTED'",
-        first_user,
-        second_user);
+        remover,
+        removed_user);
     action.commit();
     return result.affected_rows() == 1;
 }

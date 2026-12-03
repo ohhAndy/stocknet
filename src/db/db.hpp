@@ -51,12 +51,13 @@ enum class FriendRequestStatus {
     AlreadySent,       // requester's earlier request is still pending
     AlreadyReceived,   // the other user already sent one; respond to it instead
     AlreadyFriends,
-    Cooldown,          // requester was rejected less than 5 minutes ago
+    RejectedCooldown,  // requester was rejected less than 5 minutes ago
+    RemovedCooldown,   // requester was unfriended less than 5 minutes ago
 };
 
 struct FriendRequestResult {
     FriendRequestStatus status;
-    int wait_seconds = 0;  // set for Cooldown: time left before a resend
+    int wait_seconds = 0;  // set for the cooldowns: time left before a resend
 };
 
 FriendRequestResult send_friend_request(pqxx::connection& conn,
@@ -68,9 +69,11 @@ bool respond_friend_request(pqxx::connection& conn,
                             const std::string& requester,
                             bool accept);
 
+// remover unfriends removed_user; removed_user then waits 5 minutes before
+// sending remover a new request.
 bool remove_friendship(pqxx::connection& conn,
-                       const std::string& user_a,
-                       const std::string& user_b);
+                       const std::string& remover,
+                       const std::string& removed_user);
 
 std::vector<FriendRow> list_friends(pqxx::connection& conn,
                                     const std::string& username);
