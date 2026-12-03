@@ -40,7 +40,12 @@ CREATE TABLE DailyPrices (
     CHECK (close > 0),
     CHECK (open IS NULL OR open > 0),
     CHECK (low  IS NULL OR low  > 0),
-    CHECK (high IS NULL OR low IS NULL OR high >= low),
+    CHECK (
+        is_historical
+        OR high IS NULL
+        OR low IS NULL
+        OR high >= low
+    ),    
     CHECK (volume IS NULL OR volume >= 0)
 );
  
