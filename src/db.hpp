@@ -34,7 +34,7 @@ struct ReviewRow {
 	std::string updated_at;
 };
 
-// Auth tables
+// For Auth
 bool create_user(pqxx::connection& conn,
 				 const std::string& username,
 				 const std::string& plain_password);
@@ -45,7 +45,7 @@ bool authenticate_user(pqxx::connection& conn,
 
 bool user_exists(pqxx::connection& conn, const std::string& username);
 
-// Friends tables
+// For Friends
 bool send_friend_request(pqxx::connection& conn,
 						 const std::string& requester,
 						 const std::string& requestee);
@@ -65,7 +65,7 @@ std::vector<FriendRow> list_friends(pqxx::connection& conn,
 std::vector<FriendRow> list_incoming_requests(pqxx::connection& conn,
 											  const std::string& username);
 
-// Lists and sharing tables
+// For Lists and sharing
 std::optional<int> create_stock_list(pqxx::connection& conn,
 									 const std::string& creator_username,
 									 const std::string& name,
