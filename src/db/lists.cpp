@@ -109,7 +109,7 @@ std::vector<ListRow> list_accessible_lists(pqxx::connection& database,
     pqxx::read_transaction action{database};
     // The access rule lives in SQL (functions.sql), next to can_user_access_list.
     const pqxx::result result = action.exec_params(
-        "SELECT list_id, creator_username, name, is_public, is_shared_with_me "
+        "SELECT list_id, creator_username, name, visibility "
         "FROM get_accessible_lists($1) "
         "ORDER BY creator_username, name",
         user_name);
@@ -121,8 +121,7 @@ std::vector<ListRow> list_accessible_lists(pqxx::connection& database,
             row["list_id"].as<int>(),
             row["creator_username"].as<std::string>(),
             row["name"].as<std::string>(),
-            row["is_public"].as<bool>(),
-            row["is_shared_with_me"].as<bool>()
+            row["visibility"].as<std::string>()
         });
     }
     return items;

@@ -22,8 +22,7 @@ struct ListRow {
     int list_id;
     std::string creator_username;
     std::string name;
-    bool is_public;
-    bool is_shared_with_me;
+    std::string visibility;  // "private", "shared" or "public"
 };
 
 struct ReviewRow {

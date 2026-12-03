@@ -149,7 +149,7 @@ alice "Could not create list" 9 " Watchlist " n
 alice "List name is required." 9 "   " n
 alice "Invalid list ID." 11 "${list_id}abc"
 alice "Invalid list ID." 12 ""
-alice "$list_label [your-private]" 13
+alice "$list_label [private] (yours)" 13
 bob "No accessible lists." 13
 expect_sql f "SELECT can_user_access_list($list_id, 'bob')"
 expect_sql t "SELECT can_user_access_list($list_id, 'alice')"
@@ -160,16 +160,19 @@ bob "List not found or not owned by you." 10 "$list_id" y
 alice "List shared." 11 "$list_id" " bob "
 alice "Share failed" 11 "$list_id" bob
 bob "$list_label [shared]" 13
+alice "$list_label [shared] (yours)" 13
+expect_sql "shared" "SELECT visibility FROM get_accessible_lists('bob')"
 expect_sql "$list_id|t" "SELECT list_id, is_shared_with_me FROM get_accessible_lists('bob')"
 expect_sql t "SELECT can_user_access_list($list_id, 'bob')"
 expect_cli "No accessible lists." 2 charlie test-password 13
 bob "No matching share found or list not owned by you." 12 "$list_id" bob
 alice "Unshared." 12 "$list_id" bob
 bob "No accessible lists." 13
+alice "$list_label [private] (yours)" 13
 expect_sql f "SELECT can_user_access_list($list_id, 'bob')"
 alice "Invalid list ID." 10 invalid y
 alice "Visibility updated." 10 "$list_id" y
-alice "$list_label [your-public]" 13
+alice "$list_label [public] (yours)" 13
 expect_cli "$list_label [public]" 2 charlie test-password 13
 expect_sql "$list_id|t|f" "SELECT list_id, is_public, is_shared_with_me FROM get_accessible_lists('charlie')"
 expect_sql t "SELECT can_user_access_list($list_id, 'charlie')"

@@ -11,20 +11,33 @@
 -- Access rule for stock lists: the creator, anyone if public, or a user the
 -- list is shared with. get_accessible_lists is the list form of
 -- can_user_access_list; keep the two in step.
-CREATE OR REPLACE FUNCTION get_accessible_lists(p_username VARCHAR)
+-- visibility is the spec's category, derived from the data (not stored):
+--   'public'  is_public
+--   'shared'  not public, shared with at least one user
+--   'private' otherwise (only the creator can see it)
+-- DROP first: CREATE OR REPLACE cannot change a function's result columns.
+SET client_min_messages = warning;  -- hide the "does not exist, skipping" notice
+DROP FUNCTION IF EXISTS get_accessible_lists(VARCHAR);
+CREATE FUNCTION get_accessible_lists(p_username VARCHAR)
 RETURNS TABLE(
     list_id INT,
     creator_username VARCHAR,
     name VARCHAR,
     is_public BOOLEAN,
-    is_shared_with_me BOOLEAN
+    is_shared_with_me BOOLEAN,
+    visibility VARCHAR
 ) AS $$
     SELECT
         sl.list_id,
         sl.creator_username,
         sl.name,
         sl.is_public,
-        (sw.username IS NOT NULL) AS is_shared_with_me
+        (sw.username IS NOT NULL) AS is_shared_with_me,
+        (CASE
+            WHEN sl.is_public THEN 'public'
+            WHEN EXISTS (SELECT 1 FROM SharedWith s WHERE s.list_id = sl.list_id) THEN 'shared'
+            ELSE 'private'
+        END)::VARCHAR AS visibility
     FROM StockLists sl
     LEFT JOIN SharedWith sw
            ON sw.list_id = sl.list_id

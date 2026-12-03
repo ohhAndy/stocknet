@@ -94,17 +94,10 @@ void show_accessible_lists(pqxx::connection& database, const Session& login, std
 
     screen << "Accessible lists:\n";
     for (const auto& item : lists) {
-        std::string label = "private";
-        if (item.creator_username == *login.username) {
-            label = item.is_public ? "your-public" : "your-private";
-        } else if (item.is_public) {
-            label = "public";
-        } else if (item.is_shared_with_me) {
-            label = "shared";
-        }
-
         screen << "- #" << item.list_id << " " << item.creator_username << "/" << item.name
-            << " [" << label << "]\n";
+            << " [" << item.visibility << "]";
+        if (item.creator_username == *login.username) screen << " (yours)";
+        screen << '\n';
     }
 }
 
