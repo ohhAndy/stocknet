@@ -28,6 +28,7 @@ void write_review(pqxx::connection& database, const Session& login, std::istream
 	case db::ReviewStatus::Created: screen << "Review posted.\n"; break;
 	case db::ReviewStatus::Updated: screen << "Review updated.\n"; break;
 	case db::ReviewStatus::NoAccess: screen << "List not found or not accessible to you.\n"; break;
+	case db::ReviewStatus::OwnList: screen << "You can't review your own list.\n"; break;
 	case db::ReviewStatus::Invalid: screen << "Review must be 1 to 4000 characters.\n"; break;
 	}
 }

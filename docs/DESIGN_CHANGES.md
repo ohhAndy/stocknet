@@ -110,7 +110,7 @@ off, because they avoid shipping price rows to the app.
 | Stats range | Blank start/end default to the earliest/latest date in DailyPrices, so default requests share cache keys. |
 | Cache | `get_stock_stats` / `get_pair_stats` (functions.sql) read the cache first and compute only missing symbols/pairs in one set-based statement. The market series is built only on a miss. Symbols with no data are cached as NULL. A pair cached for a portfolio is reused by any list with the same two stocks (tested). The diagonal is computed each call, because `PairStatsCache` requires `symbol_a < symbol_b`; it is cheap. |
 | Review visibility | `get_visible_reviews`: the viewer must be able to access the list. Public list: all reviews. Otherwise the creator sees all, and others see only their own. |
-| Review edit/delete | One review per (list, user); writing again edits it (`updated_at` bumped). The reviewer or the list creator can delete. |
+| Review edit/delete | One review per (list, user); writing again edits it (`updated_at` bumped). The reviewer or the list creator can delete. A creator can't review their own list. |
 
 ### Performance work
 
@@ -138,12 +138,11 @@ off, because they avoid shipping price rows to the app.
 2. ~~`db::list_reviews_for_list` ignores visibility.~~ Removed, along with
    the other unused functions (`user_exists`, `can_user_review_list`, the C++
    copy of `can_user_access_list`, and the SQL `get_accepted_friends`).
-3. **Can a creator review their own list?** Currently yes, because
-   `write_review` only checks `can_user_access_list`. Add a creator check in
-   `db::write_review` if the answer is no.
-4. **Reviews after access is revoked.** If a list is unshared or made
-   private, existing reviews stay. The reviewer can no longer see theirs; the
-   creator still sees all and can delete them.
+3. ~~Can a creator review their own list?~~ Decided: no. `db::write_review`
+   returns `OwnList`.
+4. ~~Reviews after access is revoked~~ Decided: they stay. The reviewer can
+   no longer see the list or the review; the creator still sees all reviews
+   and can delete them.
 5. **libpqxx version.** All code uses `exec_params`, which is deprecated in
    libpqxx 7.x and 8 (it compiles with warnings). It still works, but once we
    confirm the lab machine's version we could move to

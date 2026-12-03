@@ -260,6 +260,7 @@ enum class ReviewStatus {
 	Created,
 	Updated,
 	NoAccess,
+	OwnList,
 	Invalid,
 };
 

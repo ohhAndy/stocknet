@@ -10,11 +10,12 @@ ReviewStatus write_review(pqxx::connection& database,
 
     pqxx::work action{database};
     const pqxx::result access = action.exec_params(
-        "SELECT can_user_access_list(list_id, $2) AS ok "
+        "SELECT can_user_access_list(list_id, $2) AS ok, creator_username = $2 AS own "
         "FROM StockLists WHERE list_id = $1 FOR SHARE",
         list_number,
         user_name);
     if (access.empty() || !access[0]["ok"].as<bool>()) return ReviewStatus::NoAccess;
+    if (access[0]["own"].as<bool>()) return ReviewStatus::OwnList;
 
     try {
         const pqxx::result result = action.exec_params(
