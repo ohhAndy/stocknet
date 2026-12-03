@@ -1,4 +1,5 @@
 #include "db/db.hpp"
+#include "db/sql.hpp"
 
 namespace stocknet::db {
 
@@ -9,7 +10,7 @@ FriendRequestResult send_friend_request(pqxx::connection& database,
 
     pqxx::work action{database};
 
-    const pqxx::result people = action.exec_params(
+    const pqxx::result people = run_sql(action,
         "SELECT username FROM Users WHERE username IN ($1, $2)",
         sender,
         receiver);
@@ -18,7 +19,7 @@ FriendRequestResult send_friend_request(pqxx::connection& database,
         return {FriendRequestStatus::UnknownUser};  // the sender is logged in, so it exists
     }
 
-    const pqxx::result old_request = action.exec_params(
+    const pqxx::result old_request = run_sql(action,
         "SELECT requester, requestee, status, updated_at "
         "FROM Friendships "
         "WHERE LEAST(requester, requestee) = LEAST($1, $2) "
@@ -28,7 +29,7 @@ FriendRequestResult send_friend_request(pqxx::connection& database,
         receiver);
 
     if (old_request.empty()) {
-        action.exec_params(
+        run_sql(action,
             "INSERT INTO Friendships (requester, requestee, status) "
             "VALUES ($1, $2, 'PENDING')",
             sender,
@@ -55,7 +56,7 @@ FriendRequestResult send_friend_request(pqxx::connection& database,
     // was turned down or removed. Only they wait 5 minutes before asking the
     // same person again; the other side may send a request right away.
     if ((state == "REJECTED" || state == "REMOVED") && last_sender == sender) {
-        const pqxx::result wait_check = action.exec_params(
+        const pqxx::result wait_check = run_sql(action,
             "SELECT ceil(extract(epoch FROM $1::timestamptz + interval '5 minutes' - now()))::int "
             "       AS wait_seconds",
             row["updated_at"].c_str());
@@ -68,7 +69,7 @@ FriendRequestResult send_friend_request(pqxx::connection& database,
         }
     }
 
-    action.exec_params(
+    run_sql(action,
         "UPDATE Friendships "
         "SET requester = $1, requestee = $2, status = 'PENDING', updated_at = now() "
         "WHERE LEAST(requester, requestee) = LEAST($1, $2) "
@@ -85,7 +86,7 @@ bool respond_friend_request(pqxx::connection& database,
                             const std::string& sender,
                             bool said_yes) {
     pqxx::work action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "UPDATE Friendships "
         "SET status = $3, updated_at = now() "
         "WHERE requester = $1 AND requestee = $2 AND status = 'PENDING'",
@@ -104,7 +105,7 @@ bool remove_friendship(pqxx::connection& database,
     // Store the removed user as requester, so the cooldown check in
     // send_friend_request applies to them and not to the remover.
     pqxx::work action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "UPDATE Friendships "
         "SET status = 'REMOVED', requester = $2, requestee = $1, updated_at = now() "
         "WHERE LEAST(requester, requestee) = LEAST($1, $2) "
@@ -119,7 +120,7 @@ bool remove_friendship(pqxx::connection& database,
 std::vector<FriendRow> list_friends(pqxx::connection& database,
                                     const std::string& user_name) {
     pqxx::read_transaction action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT CASE WHEN requester = $1 THEN requestee ELSE requester END AS other_user, "
         "       status, "
         "       updated_at::text AS updated_at "
@@ -144,7 +145,7 @@ std::vector<FriendRow> list_friends(pqxx::connection& database,
 std::vector<FriendRow> list_incoming_requests(pqxx::connection& database,
                                               const std::string& user_name) {
     pqxx::read_transaction action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT requester AS other_user, status, updated_at::text AS updated_at "
         "FROM Friendships "
         "WHERE requestee = $1 AND status = 'PENDING' "
@@ -166,7 +167,7 @@ std::vector<FriendRow> list_incoming_requests(pqxx::connection& database,
 std::vector<FriendRow> list_outgoing_requests(pqxx::connection& database,
                                               const std::string& user_name) {
     pqxx::read_transaction action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT requestee AS other_user, status, updated_at::text AS updated_at "
         "FROM Friendships "
         "WHERE requester = $1 AND status = 'PENDING' "

@@ -1,4 +1,5 @@
 #include "db/db.hpp"
+#include "db/sql.hpp"
 
 #include <regex>
 
@@ -31,7 +32,7 @@ std::optional<int> create_portfolio(pqxx::connection& database,
     if (name.empty()) return std::nullopt;
     pqxx::work action{database};
     try {
-        const pqxx::result result = action.exec_params(
+        const pqxx::result result = run_sql(action,
             "INSERT INTO Portfolios (owner_username, name) VALUES ($1, $2) "
             "RETURNING portfolio_id",
             owner,
@@ -46,7 +47,7 @@ std::optional<int> create_portfolio(pqxx::connection& database,
 std::vector<PortfolioRow> list_portfolios(pqxx::connection& database,
                                           const std::string& owner) {
     pqxx::read_transaction action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT p.portfolio_id, p.name, p.cash::text AS cash, "
         "       round(coalesce(sum(h.shares * lp.close), 0), 2)::text AS stock_value, "
         "       (p.cash + round(coalesce(sum(h.shares * lp.close), 0), 2))::text AS total_value "
@@ -79,7 +80,7 @@ std::optional<std::vector<HoldingRow>> get_holdings(pqxx::connection& database,
                                                     const std::string& owner,
                                                     int portfolio_number) {
     pqxx::read_transaction action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT h.symbol, h.shares, lp.close::text AS last_close, "
         "       lp.trade_date::text AS last_date, "
         "       round(h.shares * lp.close, 2)::text AS market_value "
@@ -116,7 +117,7 @@ TxStatus deposit_cash(pqxx::connection& database,
     if (!valid_amount(amount)) return TxStatus::InvalidAmount;
     pqxx::work action{database};
     try {
-        const pqxx::result result = action.exec_params(
+        const pqxx::result result = run_sql(action,
             "WITH p AS ("
             "  UPDATE Portfolios SET cash = cash + $3::numeric "
             "  WHERE portfolio_id = $1 AND owner_username = $2 "
@@ -144,7 +145,7 @@ TxStatus withdraw_cash(pqxx::connection& database,
                        const std::string& amount) {
     if (!valid_amount(amount)) return TxStatus::InvalidAmount;
     pqxx::work action{database};
-    const pqxx::result locked = action.exec_params(
+    const pqxx::result locked = run_sql(action,
         "SELECT cash >= $3::numeric AS enough FROM Portfolios "
         "WHERE portfolio_id = $1 AND owner_username = $2 FOR UPDATE",
         portfolio_number,
@@ -153,7 +154,7 @@ TxStatus withdraw_cash(pqxx::connection& database,
     if (locked.empty()) return TxStatus::NotFound;
     if (!locked[0]["enough"].as<bool>()) return TxStatus::InsufficientCash;
 
-    action.exec_params(
+    run_sql(action,
         "WITH p AS ("
         "  UPDATE Portfolios SET cash = cash - $2::numeric "
         "  WHERE portfolio_id = $1 RETURNING portfolio_id"
@@ -179,7 +180,7 @@ TxStatus transfer_cash(pqxx::connection& database,
     pqxx::work action{database};
     try {
         // Lock in id order to avoid deadlocks.
-        const pqxx::result locked = action.exec_params(
+        const pqxx::result locked = run_sql(action,
             "SELECT portfolio_id, cash >= $4::numeric AS enough FROM Portfolios "
             "WHERE portfolio_id IN ($1, $2) AND owner_username = $3 "
             "ORDER BY portfolio_id FOR UPDATE",
@@ -194,7 +195,7 @@ TxStatus transfer_cash(pqxx::connection& database,
             }
         }
 
-        action.exec_params(
+        run_sql(action,
             "WITH moved AS ("
             "  UPDATE Portfolios "
             "  SET cash = cash + CASE WHEN portfolio_id = $1 THEN -$3::numeric ELSE $3::numeric END "
@@ -224,7 +225,7 @@ TradeResult buy_stock(pqxx::connection& database,
     if (quantity <= 0) return {TxStatus::InvalidAmount, {}, {}, {}};
     pqxx::work action{database};
     try {
-        const pqxx::result locked = action.exec_params(
+        const pqxx::result locked = run_sql(action,
             std::string{
             "SELECT EXISTS (SELECT 1 FROM Stocks WHERE symbol = $3) AS known, "
             "       lp.close::text AS price, lp.trade_date::text AS price_date, "
@@ -246,7 +247,7 @@ TradeResult buy_stock(pqxx::connection& database,
         const std::string price = row["price"].as<std::string>();
         const std::string total = row["total"].as<std::string>();
 
-        action.exec_params(
+        run_sql(action,
             "WITH p AS ("
             "  UPDATE Portfolios SET cash = cash - $5::numeric "
             "  WHERE portfolio_id = $1 RETURNING portfolio_id"
@@ -282,7 +283,7 @@ TradeResult sell_stock(pqxx::connection& database,
     if (quantity <= 0) return {TxStatus::InvalidAmount, {}, {}, {}};
     pqxx::work action{database};
     try {
-        const pqxx::result locked = action.exec_params(
+        const pqxx::result locked = run_sql(action,
             std::string{
             "SELECT h.shares, "
             "       lp.close::text AS price, lp.trade_date::text AS price_date, "
@@ -307,7 +308,7 @@ TradeResult sell_stock(pqxx::connection& database,
         const std::string total = row["total"].as<std::string>();
 
         // A full sale deletes the holding (shares must stay > 0).
-        action.exec_params(
+        run_sql(action,
             "WITH p AS ("
             "  UPDATE Portfolios SET cash = cash + $5::numeric "
             "  WHERE portfolio_id = $1 RETURNING portfolio_id"
@@ -342,13 +343,13 @@ std::optional<std::vector<TransactionRow>> list_transactions(pqxx::connection& d
                                                              int portfolio_number,
                                                              int limit) {
     pqxx::read_transaction action{database};
-    const pqxx::result owned = action.exec_params(
+    const pqxx::result owned = run_sql(action,
         "SELECT 1 FROM Portfolios WHERE portfolio_id = $1 AND owner_username = $2",
         portfolio_number,
         owner);
     if (owned.empty()) return std::nullopt;
 
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT x.transaction_id, x.created_at::text AS created_at, x.action, "
         "       x.symbol, x.quantity, x.price::text AS price, "
         "       x.cash_delta::text AS cash_delta, x.other_portfolio_id "

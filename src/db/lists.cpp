@@ -1,4 +1,5 @@
 #include "db/db.hpp"
+#include "db/sql.hpp"
 
 namespace stocknet::db {
 
@@ -8,7 +9,7 @@ std::optional<int> create_stock_list(pqxx::connection& database,
                                      bool public_list) {
     pqxx::work action{database};
     try {
-        const pqxx::result result = action.exec_params(
+        const pqxx::result result = run_sql(action,
             "INSERT INTO StockLists (creator_username, name, is_public) "
             "VALUES ($1, $2, $3) RETURNING list_id",
             owner,
@@ -27,7 +28,7 @@ bool set_list_visibility(pqxx::connection& database,
                          const std::string& owner,
                          bool public_list) {
     pqxx::work action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "UPDATE StockLists "
         "SET is_public = $1 "
         "WHERE list_id = $2 AND creator_username = $3",
@@ -44,7 +45,7 @@ bool share_list_with_user(pqxx::connection& database,
                           const std::string& person) {
     pqxx::work action{database};
 
-    const pqxx::result owner_match = action.exec_params(
+    const pqxx::result owner_match = run_sql(action,
         "SELECT 1 FROM StockLists WHERE list_id = $1 AND creator_username = $2",
         list_number,
         owner);
@@ -53,7 +54,7 @@ bool share_list_with_user(pqxx::connection& database,
         return false;
     }
 
-    const pqxx::result person_match = action.exec_params(
+    const pqxx::result person_match = run_sql(action,
         "SELECT 1 FROM Users WHERE username = $1",
         person);
     if (person_match.empty()) {
@@ -62,7 +63,7 @@ bool share_list_with_user(pqxx::connection& database,
     }
 
     if (owner != person) {
-        const pqxx::result friend_match = action.exec_params(
+        const pqxx::result friend_match = run_sql(action,
             "SELECT 1 FROM Friendships "
             "WHERE LEAST(requester, requestee) = LEAST($1, $2) "
             "  AND GREATEST(requester, requestee) = GREATEST($1, $2) "
@@ -75,7 +76,7 @@ bool share_list_with_user(pqxx::connection& database,
         }
     }
 
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "INSERT INTO SharedWith (list_id, username) VALUES ($1, $2) "
         "ON CONFLICT DO NOTHING",
         list_number,
@@ -90,7 +91,7 @@ bool unshare_list_with_user(pqxx::connection& database,
                             const std::string& owner,
                             const std::string& person) {
     pqxx::work action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "DELETE FROM SharedWith sw "
         "USING StockLists sl "
         "WHERE sw.list_id = sl.list_id "
@@ -108,7 +109,7 @@ std::vector<ListRow> list_accessible_lists(pqxx::connection& database,
                                            const std::string& user_name) {
     pqxx::read_transaction action{database};
     // The access rule lives in SQL (functions.sql), next to can_user_access_list.
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT list_id, creator_username, name, visibility "
         "FROM get_accessible_lists($1) "
         "ORDER BY creator_username, name",
@@ -135,7 +136,7 @@ std::string text_or_empty(const Field& field) {
 }
 
 bool owns_list(pqxx::work& action, int list_number, const std::string& owner) {
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT 1 FROM StockLists WHERE list_id = $1 AND creator_username = $2 FOR UPDATE",
         list_number,
         owner);
@@ -153,13 +154,13 @@ ListEditStatus add_list_item(pqxx::connection& database,
     pqxx::work action{database};
     if (!owns_list(action, list_number, owner)) return ListEditStatus::NotFound;
 
-    const pqxx::result known = action.exec_params(
+    const pqxx::result known = run_sql(action,
         "SELECT 1 FROM Stocks WHERE symbol = $1",
         symbol);
     if (known.empty()) return ListEditStatus::UnknownSymbol;
 
     try {
-        action.exec_params(
+        run_sql(action,
             "INSERT INTO ListItems (list_id, symbol, shares) VALUES ($1, $2, $3) "
             "ON CONFLICT (list_id, symbol) "
             "DO UPDATE SET shares = ListItems.shares + EXCLUDED.shares",
@@ -182,7 +183,7 @@ ListEditStatus remove_list_item(pqxx::connection& database,
     pqxx::work action{database};
     if (!owns_list(action, list_number, owner)) return ListEditStatus::NotFound;
 
-    const pqxx::result held = action.exec_params(
+    const pqxx::result held = run_sql(action,
         "SELECT shares FROM ListItems WHERE list_id = $1 AND symbol = $2 FOR UPDATE",
         list_number,
         symbol);
@@ -192,12 +193,12 @@ ListEditStatus remove_list_item(pqxx::connection& database,
 
     // Removing every share deletes the row (ListItems requires shares > 0).
     if (!shares || *shares == current) {
-        action.exec_params(
+        run_sql(action,
             "DELETE FROM ListItems WHERE list_id = $1 AND symbol = $2",
             list_number,
             symbol);
     } else {
-        action.exec_params(
+        run_sql(action,
             "UPDATE ListItems SET shares = shares - $3 WHERE list_id = $1 AND symbol = $2",
             list_number,
             symbol,
@@ -211,13 +212,13 @@ std::optional<std::vector<ListItemRow>> list_items(pqxx::connection& database,
                                                    const std::string& viewer,
                                                    int list_number) {
     pqxx::read_transaction action{database};
-    const pqxx::result access = action.exec_params(
+    const pqxx::result access = run_sql(action,
         "SELECT can_user_access_list($1, $2) AS ok",
         list_number,
         viewer);
     if (!access[0]["ok"].as<bool>()) return std::nullopt;
 
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT i.symbol, i.shares, lp.close::text AS last_close, "
         "       lp.trade_date::text AS last_date, "
         "       round(i.shares * lp.close, 2)::text AS market_value "
@@ -248,7 +249,7 @@ bool delete_stock_list(pqxx::connection& database,
                        const std::string& owner,
                        int list_number) {
     pqxx::work action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "DELETE FROM StockLists WHERE list_id = $1 AND creator_username = $2",
         list_number,
         owner);

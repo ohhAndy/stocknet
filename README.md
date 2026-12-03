@@ -13,7 +13,7 @@ sql/functions.sql   stats functions and the unified price view
 sql/indexes.sql     extra indexes
 src/main.cpp        menu loop
 src/ui/             UI layer: prompts and output, one file per feature
-src/db/             DB layer: SQL via libpqxx, one file per feature
+src/db/             DB layer: SQL via libpqxx, one file per feature (sql.hpp runs every query)
 scripts/reset_db.sh rebuilds the database from scratch
 scripts/test_current.sh end-to-end tests on a throwaway server (PG_HOME=... to pick one)
 docs/               design notes (DESIGN_CHANGES.md)
@@ -52,6 +52,7 @@ from the environment:
 | `PGHOST`     | server host or socket dir (default: local)  |
 | `PGPORT`     | server port (default: 5432)                 |
 | `PG_HOME`    | PostgreSQL install used by `reset_db.sh` (default `/data/pg19`) |
+| `STOCKNET_SHOW_SQL` | set to `1` to print every query, its parameters and its row count (see below) |
 
 Example:
 
@@ -59,6 +60,18 @@ Example:
 export PGDATABASE=stocknet
 export PGUSER=$USER
 ```
+
+## Showing the SQL behind each option
+
+```sh
+STOCKNET_SHOW_SQL=1 bin/stocknet
+```
+
+Before each query runs, the app prints it to stderr, laid out one clause per
+line, followed by the values bound to `$1, $2, ...` and the number of rows
+returned or changed (or the error, if the query fails). Values are always
+sent as parameters, never pasted into the SQL text. To keep a copy, add
+`2> sql.log`. With the variable unset, nothing extra is printed.
 
 ## Resetting the database
 

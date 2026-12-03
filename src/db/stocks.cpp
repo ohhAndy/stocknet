@@ -1,4 +1,5 @@
 #include "db/db.hpp"
+#include "db/sql.hpp"
 
 #include <map>
 
@@ -34,7 +35,7 @@ StatsReport build_report(pqxx::work& action,
     const std::string array_sql =
         "ARRAY(SELECT s.symbol FROM (" + symbols_sql + ") s)::varchar[]";
 
-    const pqxx::result stocks = action.exec_params(
+    const pqxx::result stocks = run_sql(action,
         "SELECT s.symbol, i.shares, s.cov, s.beta, s.from_cache "
         "FROM get_stock_stats(" + array_sql + ", $2::date, $3::date) s "
         "JOIN (" + symbols_sql + ") i ON i.symbol = s.symbol "
@@ -52,7 +53,7 @@ StatsReport build_report(pqxx::work& action,
         });
     }
 
-    const pqxx::result pairs = action.exec_params(
+    const pqxx::result pairs = run_sql(action,
         "SELECT symbol_a, symbol_b, covariance, correlation, from_cache "
         "FROM get_pair_stats(" + array_sql + ", $2::date, $3::date)",
         source_id,
@@ -85,12 +86,12 @@ PriceWriteStatus record_daily_price(pqxx::connection& database,
     }
     pqxx::work action{database};
     try {
-        action.exec_params(
+        run_sql(action,
             "INSERT INTO Stocks (symbol) VALUES ($1) ON CONFLICT DO NOTHING",
             symbol);
 
         // No row returned means a historical row blocked the update.
-        const pqxx::result result = action.exec_params(
+        const pqxx::result result = run_sql(action,
             "INSERT INTO DailyPrices "
             "  (symbol, trade_date, open, high, low, close, volume, is_historical) "
             "VALUES ($1, $2::date, $3::numeric, $4::numeric, $5::numeric, "
@@ -132,7 +133,7 @@ std::vector<PricePoint> price_history(pqxx::connection& database,
     if (found == kPeriods.end()) return {};
 
     pqxx::read_transaction action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT trade_date::text AS trade_date, open::text AS open, high::text AS high, "
         "       low::text AS low, close::text AS close, volume::text AS volume "
         "FROM DailyPrices "
@@ -163,7 +164,7 @@ std::vector<Prediction> predict_prices(pqxx::connection& database,
                                        const std::string& symbol,
                                        int days_ahead) {
     pqxx::read_transaction action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT trade_date::text AS trade_date, predicted_close::text AS predicted_close "
         "FROM predict_prices($1, $2)",
         symbol,
@@ -185,7 +186,7 @@ std::optional<DateRange> resolve_date_range(pqxx::connection& database,
                                             const std::string& end_text) {
     pqxx::read_transaction action{database};
     try {
-        const pqxx::result result = action.exec_params(
+        const pqxx::result result = run_sql(action,
             "SELECT s::text AS start_date, e::text AS end_date, s <= e AS ordered "
             "FROM (SELECT coalesce($1::date, (SELECT min(trade_date) FROM DailyPrices)) AS s, "
             "             coalesce($2::date, (SELECT max(trade_date) FROM DailyPrices)) AS e) x",
@@ -205,7 +206,7 @@ std::optional<StatsReport> portfolio_stats(pqxx::connection& database,
                                            int portfolio_number,
                                            const DateRange& range) {
     pqxx::work action{database};
-    const pqxx::result owned = action.exec_params(
+    const pqxx::result owned = run_sql(action,
         "SELECT 1 FROM Portfolios WHERE portfolio_id = $1 AND owner_username = $2",
         portfolio_number,
         owner);
@@ -225,7 +226,7 @@ std::optional<StatsReport> list_stats(pqxx::connection& database,
                                       int list_number,
                                       const DateRange& range) {
     pqxx::work action{database};
-    const pqxx::result access = action.exec_params(
+    const pqxx::result access = run_sql(action,
         "SELECT can_user_access_list($1, $2) AS ok",
         list_number,
         viewer);

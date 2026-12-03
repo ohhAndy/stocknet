@@ -76,7 +76,9 @@ src/db/        SQL through libpqxx             (db.hpp; db.cpp holds connect())
 Each feature has one file in each layer with the same name: `auth`,
 `friends`, `lists`, `portfolio`, `stocks`, `reviews`. Files include headers
 by their path from `src/` (`#include "db/db.hpp"`). UI files never contain
-SQL, and DB files never print.
+SQL, and DB files never print. The one exception is `src/db/sql.hpp`: every
+query runs through its `run_sql()`, which echoes the query to stderr when
+`STOCKNET_SHOW_SQL` is set, for the demo.
 
 Queries are written inline in the `src/db/*.cpp` files by default. A query becomes
 a SQL function in `functions.sql` only when it is:
@@ -144,10 +146,11 @@ off, because they avoid shipping price rows to the app.
 4. ~~Reviews after access is revoked~~ Decided: they stay. The reviewer can
    no longer see the list or the review; the creator still sees all reviews
    and can delete them.
-5. **libpqxx version.** All code uses `exec_params`, which is deprecated in
-   libpqxx 7.x and 8 (it compiles with warnings). It still works, but once we
-   confirm the lab machine's version we could move to
-   `exec(query, pqxx::params{...})`.
+5. **libpqxx version.** Every query goes through `run_sql()` in
+   `src/db/sql.hpp`, which calls `exec_params`. That call is deprecated in
+   libpqxx 7.x and 8 (it compiles with warnings) but still works. Once we
+   confirm the lab machine's version, moving to `exec(query, pqxx::params{...})`
+   is a one-line change in `run_sql()`.
 6. **Possible next optimisation.** The market return series is rebuilt on
    every cache miss. A table of market daily returns, maintained by the same
    DailyPrices trigger, would make a cold miss cost about as much as a cached

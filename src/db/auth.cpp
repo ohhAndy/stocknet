@@ -1,4 +1,5 @@
 #include "db/db.hpp"
+#include "db/sql.hpp"
 
 #include <array>
 #include <random>
@@ -33,7 +34,7 @@ bool create_user(pqxx::connection& database,
     const std::string salt = random_salt();
     pqxx::work action{database};
     try {
-        const pqxx::result result = action.exec_params(
+        const pqxx::result result = run_sql(action,
             "INSERT INTO Users (username, password_hash, password_salt) "
             "VALUES ($1, encode(sha256(convert_to($2 || $3, 'UTF8')), 'hex'), $2)",
             user_name,
@@ -51,7 +52,7 @@ bool authenticate_user(pqxx::connection& database,
                        const std::string& user_name,
                        const std::string& password) {
     pqxx::read_transaction action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT password_hash = encode(sha256(convert_to(password_salt || $2, 'UTF8')), 'hex') "
         "AS ok "
         "FROM Users WHERE username = $1",

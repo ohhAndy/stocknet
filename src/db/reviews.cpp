@@ -1,4 +1,5 @@
 #include "db/db.hpp"
+#include "db/sql.hpp"
 
 namespace stocknet::db {
 
@@ -9,7 +10,7 @@ ReviewStatus write_review(pqxx::connection& database,
     if (text.find_first_not_of(" \t\r\n") == std::string::npos) return ReviewStatus::Invalid;
 
     pqxx::work action{database};
-    const pqxx::result access = action.exec_params(
+    const pqxx::result access = run_sql(action,
         "SELECT can_user_access_list(list_id, $2) AS ok, creator_username = $2 AS own "
         "FROM StockLists WHERE list_id = $1 FOR SHARE",
         list_number,
@@ -18,7 +19,7 @@ ReviewStatus write_review(pqxx::connection& database,
     if (access[0]["own"].as<bool>()) return ReviewStatus::OwnList;
 
     try {
-        const pqxx::result result = action.exec_params(
+        const pqxx::result result = run_sql(action,
             "INSERT INTO Reviews (list_id, username, review_text) VALUES ($1, $2, $3) "
             "ON CONFLICT (list_id, username) DO UPDATE "
             "  SET review_text = EXCLUDED.review_text, updated_at = now() "
@@ -41,7 +42,7 @@ bool delete_review(pqxx::connection& database,
                    const std::string& actor,
                    const std::string& reviewer) {
     pqxx::work action{database};
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "DELETE FROM Reviews r USING StockLists sl "
         "WHERE r.list_id = sl.list_id "
         "  AND r.list_id = $1 "
@@ -58,13 +59,13 @@ std::optional<std::vector<ReviewRow>> list_visible_reviews(pqxx::connection& dat
                                                            int list_number,
                                                            const std::string& viewer) {
     pqxx::read_transaction action{database};
-    const pqxx::result access = action.exec_params(
+    const pqxx::result access = run_sql(action,
         "SELECT can_user_access_list($1, $2) AS ok",
         list_number,
         viewer);
     if (!access[0]["ok"].as<bool>()) return std::nullopt;
 
-    const pqxx::result result = action.exec_params(
+    const pqxx::result result = run_sql(action,
         "SELECT list_id, username, review_text, "
         "       created_at::text AS created_at, updated_at::text AS updated_at "
         "FROM get_visible_reviews($1, $2)",
