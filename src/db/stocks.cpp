@@ -23,9 +23,10 @@ std::optional<double> optional_double(const Field& field) {
 }
 
 // symbols_sql: a query returning (symbol, shares), with $1 as its parameter.
+// source_id fills $1: the portfolio id or list id the symbols come from.
 StatsReport build_report(pqxx::work& action,
                          const std::string& symbols_sql,
-                         int owner_id,
+                         int source_id,
                          const DateRange& range) {
     StatsReport report;
     report.range = range;
@@ -38,7 +39,7 @@ StatsReport build_report(pqxx::work& action,
         "FROM get_stock_stats(" + array_sql + ", $2::date, $3::date) s "
         "JOIN (" + symbols_sql + ") i ON i.symbol = s.symbol "
         "ORDER BY s.symbol",
-        owner_id,
+        source_id,
         range.start,
         range.end);
     for (const auto& row : stocks) {
@@ -54,7 +55,7 @@ StatsReport build_report(pqxx::work& action,
     const pqxx::result pairs = action.exec_params(
         "SELECT symbol_a, symbol_b, covariance, correlation, from_cache "
         "FROM get_pair_stats(" + array_sql + ", $2::date, $3::date)",
-        owner_id,
+        source_id,
         range.start,
         range.end);
     for (const auto& row : pairs) {
