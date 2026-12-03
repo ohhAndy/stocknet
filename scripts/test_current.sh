@@ -205,10 +205,10 @@ expect_sql 90 "SELECT count(*) FROM DailyPrices WHERE symbol IN ('AAA','BBB','CC
 last_aaa="$(sql -c "SELECT close FROM DailyPrices WHERE symbol='AAA' ORDER BY trade_date DESC LIMIT 1")"
 ok "Load second CSV"
 
-for option in {14..30}; do
+for option in {14..34}; do
   expect_cli "You must log in first." "$option"
 done
-ok "Login guard on portfolio, stock and review options"
+ok "Login guard on portfolio, stock, review and list-contents options"
 
 alice "Created portfolio #" 14 Main
 alice "Created portfolio #" 14 Savings
@@ -304,7 +304,27 @@ expect_sql 0 "SELECT count(*) FROM StockStatsCache WHERE start_date='2021-03-01'
 alice "Cache: 0/3 stock stats" 26 "$main_id" 2021-03-01 2021-04-09
 ok "Portfolio stats, cache hits, validation and invalidation"
 
-sql -c "INSERT INTO ListItems (list_id, symbol, shares) VALUES ($list_id, 'AAA', 10), ($list_id, 'CCC', 5)"
+alice "Unknown symbol." 31 "$list_id" ZZZ 1
+alice "Shares must be a positive whole number." 31 "$list_id" AAA 0
+alice "Invalid list ID." 31 nope
+bob "List not found or not owned by you." 31 "$list_id" AAA 1
+alice "The list is empty." 33 "$list_id"
+alice "Added." 31 "$list_id" aaa 6
+alice "Added." 31 "$list_id" AAA 4
+alice "Added." 31 "$list_id" CCC 5
+alice "Added." 31 "$list_id" BBB 2
+alice "The list has fewer shares than that." 32 "$list_id" BBB 3
+alice "Removed." 32 "$list_id" BBB 1
+expect_sql 1 "SELECT shares FROM ListItems WHERE list_id=$list_id AND symbol='BBB'"
+alice "Removed." 32 "$list_id" BBB ""
+alice "That stock is not in the list." 32 "$list_id" BBB ""
+bob "List not found or not owned by you." 32 "$list_id" AAA ""
+expect_sql "AAA|10
+CCC|5" "SELECT symbol, shares FROM ListItems WHERE list_id=$list_id ORDER BY symbol"
+alice "AAA             10" 33 "$list_id"
+expect_cli "List not found or not accessible to you." 2 charlie test-password 33 "$list_id"
+ok "Stock list contents: add, remove, view and owner/access checks"
+
 alice "Cache: 2/2 stock stats and 1/1 pair stats were already cached." 27 "$list_id" 2021-03-01 2021-04-09
 expect_cli "List not found or not accessible to you." 2 charlie test-password 27 "$list_id" "" ""
 ok "Stock list stats reuse portfolio cache entries"
@@ -337,3 +357,14 @@ bob "List not found or not accessible to you." 30 "$list_id"
 alice "- bob (" 30 "$list_id"
 expect_sql 1 "SELECT count(*) FROM Reviews WHERE list_id=$list_id AND username='bob'"
 ok "Review create, edit, visibility, own-list ban, author and creator delete, revoked access"
+
+alice "List shared." 11 "$list_id" bob
+bob "List not found or not owned by you." 34 "$list_id" y
+alice "Not deleted." 34 "$list_id" n
+alice "Deleted list." 34 "$list_id" y
+expect_sql "0|0|0|0" "SELECT (SELECT count(*) FROM StockLists WHERE list_id=$list_id),
+  (SELECT count(*) FROM ListItems WHERE list_id=$list_id),
+  (SELECT count(*) FROM SharedWith WHERE list_id=$list_id),
+  (SELECT count(*) FROM Reviews WHERE list_id=$list_id)"
+alice "No accessible lists." 13
+ok "Deleting a list removes its items, shares and reviews"

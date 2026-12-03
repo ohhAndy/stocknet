@@ -1,8 +1,10 @@
 #include "ui/ui.hpp"
 
+#include <iomanip>
 #include <iostream>
 
 #include "db/db.hpp"
+#include "ui/input.hpp"
 
 namespace stocknet::ui::lists {
 
@@ -102,4 +104,103 @@ void show_accessible_lists(pqxx::connection& database, const Session& login, std
 	}
 }
 
+namespace {
+
+std::optional<int> prompt_list_id(std::istream& input, std::ostream& screen) {
+	const auto number = input::parse_int(input::trim(prompt_line("List ID: ", input, screen)));
+	if (!number) screen << "Invalid list ID.\n";
+	return number;
 }
+
+const char* describe(db::ListEditStatus status) {
+	switch (status) {
+	case db::ListEditStatus::Ok: return "Done.";
+	case db::ListEditStatus::NotFound: return "List not found or not owned by you.";
+	case db::ListEditStatus::UnknownSymbol: return "Unknown symbol.";
+	case db::ListEditStatus::InvalidAmount: return "Shares must be a positive whole number.";
+	case db::ListEditStatus::NotInList: return "That stock is not in the list.";
+	case db::ListEditStatus::InsufficientShares: return "The list has fewer shares than that.";
+	}
+	return "Failed.";
+}
+
+} // namespace
+
+void add_stock(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
+	if (!require_login(login, screen)) return;
+
+	const auto number = prompt_list_id(input, screen);
+	if (!number) return;
+	const std::string symbol = input::normalize_symbol(prompt_line("Symbol: ", input, screen));
+	const auto shares = input::parse_positive_int(input::trim(prompt_line("Shares: ", input, screen)));
+	if (!shares) {
+		screen << describe(db::ListEditStatus::InvalidAmount) << '\n';
+		return;
+	}
+
+	const auto status = db::add_list_item(database, *login.username, *number, symbol, *shares);
+	screen << (status == db::ListEditStatus::Ok ? "Added." : describe(status)) << '\n';
+}
+
+void remove_stock(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
+	if (!require_login(login, screen)) return;
+
+	const auto number = prompt_list_id(input, screen);
+	if (!number) return;
+	const std::string symbol = input::normalize_symbol(prompt_line("Symbol: ", input, screen));
+	const std::string shares_text = input::trim(prompt_line("Shares to remove (blank = all): ", input, screen));
+	std::optional<int> shares;
+	if (!shares_text.empty()) {
+		shares = input::parse_positive_int(shares_text);
+		if (!shares) {
+			screen << describe(db::ListEditStatus::InvalidAmount) << '\n';
+			return;
+		}
+	}
+
+	const auto status = db::remove_list_item(database, *login.username, *number, symbol, shares);
+	screen << (status == db::ListEditStatus::Ok ? "Removed." : describe(status)) << '\n';
+}
+
+void show_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
+	if (!require_login(login, screen)) return;
+
+	const auto number = prompt_list_id(input, screen);
+	if (!number) return;
+	const auto items = db::list_items(database, *login.username, *number);
+	if (!items) {
+		screen << "List not found or not accessible to you.\n";
+		return;
+	}
+	if (items->empty()) {
+		screen << "The list is empty.\n";
+		return;
+	}
+	screen << std::left << std::setw(8) << "Symbol" << std::right << std::setw(10) << "Shares"
+		   << std::setw(14) << "Last close" << std::setw(13) << "Close date"
+		   << std::setw(16) << "Market value" << '\n';
+	for (const auto& row : *items) {
+		screen << std::left << std::setw(8) << row.symbol << std::right << std::setw(10) << row.shares
+			   << std::setw(14) << (row.last_close.empty() ? "n/a" : row.last_close)
+			   << std::setw(13) << (row.last_date.empty() ? "n/a" : row.last_date)
+			   << std::setw(16) << (row.market_value.empty() ? "n/a" : row.market_value) << '\n';
+	}
+}
+
+void delete_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
+	if (!require_login(login, screen)) return;
+
+	const auto number = prompt_list_id(input, screen);
+	if (!number) return;
+	const std::string answer = input::trim(
+		prompt_line("Delete this list with its stocks, shares and reviews? (y/n): ", input, screen));
+	if (answer != "y" && answer != "Y" && answer != "yes" && answer != "YES") {
+		screen << "Not deleted.\n";
+		return;
+	}
+
+	const bool worked = db::delete_stock_list(database, *login.username, *number);
+	screen << (worked ? "Deleted list.\n" : "List not found or not owned by you.\n");
+}
+
+} // namespace stocknet::ui::lists

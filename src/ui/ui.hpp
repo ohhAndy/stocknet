@@ -40,6 +40,10 @@ void set_visibility(pqxx::connection& conn, const Session& session, std::istream
 void share_list(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
 void unshare_list(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
 void show_accessible_lists(pqxx::connection& conn, const Session& session, std::ostream& out);
+void add_stock(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void remove_stock(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void show_list(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void delete_list(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
 }
 
 namespace portfolio {

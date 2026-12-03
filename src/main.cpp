@@ -27,6 +27,10 @@ void print_menu(const stocknet::ui::Session& login) {
               << "11) Share list\n"
               << "12) Unshare list\n"
               << "13) List accessible lists\n"
+              << "31) Add stock to list\n"
+              << "32) Remove stock from list\n"
+              << "33) View list contents\n"
+              << "34) Delete list\n"
               << "\n"
               << "14) Create portfolio\n"
               << "15) List portfolios\n"
@@ -97,6 +101,14 @@ int main() {
                 stocknet::ui::lists::unshare_list(database, login, std::cin, std::cout);
             } else if (choice == "13") {
                 stocknet::ui::lists::show_accessible_lists(database, login, std::cout);
+            } else if (choice == "31") {
+                stocknet::ui::lists::add_stock(database, login, std::cin, std::cout);
+            } else if (choice == "32") {
+                stocknet::ui::lists::remove_stock(database, login, std::cin, std::cout);
+            } else if (choice == "33") {
+                stocknet::ui::lists::show_list(database, login, std::cin, std::cout);
+            } else if (choice == "34") {
+                stocknet::ui::lists::delete_list(database, login, std::cin, std::cout);
             } else if (choice == "14") {
                 stocknet::ui::portfolio::create_portfolio(database, login, std::cin, std::cout);
             } else if (choice == "15") {

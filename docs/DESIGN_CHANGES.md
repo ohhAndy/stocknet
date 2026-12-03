@@ -131,10 +131,11 @@ off, because they avoid shipping price rows to the app.
 
 ### Needs a team decision
 
-1. **List contents have no owner.** Neither split covers adding or removing
-   stocks in a list (ListItems), deleting a list, or viewing a list's stocks.
-   The spec needs all three, and list stats need ListItems. They fit naturally
-   in `src/ui/lists.cpp` and `src/db/lists.cpp`. The tests insert ListItems via SQL for now.
+1. ~~List contents have no owner.~~ Done: menu 31–34 add and remove stocks
+   (adding to an existing symbol adds shares; removing with a blank count
+   removes the whole position), view a list with latest-close values, and
+   delete a list. Only the creator can change or delete a list; anyone with
+   access can view it. Deleting cascades to items, shares and reviews.
 2. ~~`db::list_reviews_for_list` ignores visibility.~~ Removed, along with
    the other unused functions (`user_exists`, `can_user_review_list`, the C++
    copy of `can_user_access_list`, and the SQL `get_accepted_friends`).

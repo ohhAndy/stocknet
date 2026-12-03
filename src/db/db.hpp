@@ -87,6 +87,48 @@ bool unshare_list_with_user(pqxx::connection& conn,
 std::vector<ListRow> list_accessible_lists(pqxx::connection& conn,
 										   const std::string& username);
 
+// List contents. Only the creator may change or delete a list; anyone who can
+// access it may view it.
+enum class ListEditStatus {
+	Ok,
+	NotFound,
+	UnknownSymbol,
+	InvalidAmount,
+	NotInList,
+	InsufficientShares,
+};
+
+struct ListItemRow {
+	std::string symbol;
+	int shares;
+	std::string last_close;
+	std::string last_date;
+	std::string market_value;
+};
+
+ListEditStatus add_list_item(pqxx::connection& conn,
+							 const std::string& owner_username,
+							 int list_id,
+							 const std::string& symbol,
+							 int shares);
+
+// shares = nullopt removes the whole position.
+ListEditStatus remove_list_item(pqxx::connection& conn,
+								const std::string& owner_username,
+								int list_id,
+								const std::string& symbol,
+								std::optional<int> shares);
+
+// nullopt when the list does not exist or the viewer cannot access it.
+std::optional<std::vector<ListItemRow>> list_items(pqxx::connection& conn,
+												   const std::string& viewer_username,
+												   int list_id);
+
+// Also deletes the list's items, shares and reviews (ON DELETE CASCADE).
+bool delete_stock_list(pqxx::connection& conn,
+					   const std::string& owner_username,
+					   int list_id);
+
 // For Portfolios (db_portfolio.cpp)
 enum class TxStatus {
 	Ok,

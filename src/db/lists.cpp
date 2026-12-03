@@ -128,4 +128,133 @@ std::vector<ListRow> list_accessible_lists(pqxx::connection& database,
     return items;
 }
 
+namespace {
+
+template <typename Field>
+std::string text_or_empty(const Field& field) {
+    return field.is_null() ? std::string{} : field.template as<std::string>();
+}
+
+bool owns_list(pqxx::work& action, int list_number, const std::string& owner) {
+    const pqxx::result result = action.exec_params(
+        "SELECT 1 FROM StockLists WHERE list_id = $1 AND creator_username = $2 FOR UPDATE",
+        list_number,
+        owner);
+    return !result.empty();
+}
+
+} // namespace
+
+ListEditStatus add_list_item(pqxx::connection& database,
+                             const std::string& owner,
+                             int list_number,
+                             const std::string& symbol,
+                             int shares) {
+    if (shares <= 0) return ListEditStatus::InvalidAmount;
+    pqxx::work action{database};
+    if (!owns_list(action, list_number, owner)) return ListEditStatus::NotFound;
+
+    const pqxx::result known = action.exec_params(
+        "SELECT 1 FROM Stocks WHERE symbol = $1",
+        symbol);
+    if (known.empty()) return ListEditStatus::UnknownSymbol;
+
+    try {
+        action.exec_params(
+            "INSERT INTO ListItems (list_id, symbol, shares) VALUES ($1, $2, $3) "
+            "ON CONFLICT (list_id, symbol) "
+            "DO UPDATE SET shares = ListItems.shares + EXCLUDED.shares",
+            list_number,
+            symbol,
+            shares);
+        action.commit();
+        return ListEditStatus::Ok;
+    } catch (const pqxx::data_exception&) {
+        return ListEditStatus::InvalidAmount;  // total would overflow INT
+    }
+}
+
+ListEditStatus remove_list_item(pqxx::connection& database,
+                                const std::string& owner,
+                                int list_number,
+                                const std::string& symbol,
+                                std::optional<int> shares) {
+    if (shares && *shares <= 0) return ListEditStatus::InvalidAmount;
+    pqxx::work action{database};
+    if (!owns_list(action, list_number, owner)) return ListEditStatus::NotFound;
+
+    const pqxx::result held = action.exec_params(
+        "SELECT shares FROM ListItems WHERE list_id = $1 AND symbol = $2 FOR UPDATE",
+        list_number,
+        symbol);
+    if (held.empty()) return ListEditStatus::NotInList;
+    const int current = held[0]["shares"].as<int>();
+    if (shares && *shares > current) return ListEditStatus::InsufficientShares;
+
+    // Removing every share deletes the row (ListItems requires shares > 0).
+    if (!shares || *shares == current) {
+        action.exec_params(
+            "DELETE FROM ListItems WHERE list_id = $1 AND symbol = $2",
+            list_number,
+            symbol);
+    } else {
+        action.exec_params(
+            "UPDATE ListItems SET shares = shares - $3 WHERE list_id = $1 AND symbol = $2",
+            list_number,
+            symbol,
+            *shares);
+    }
+    action.commit();
+    return ListEditStatus::Ok;
+}
+
+std::optional<std::vector<ListItemRow>> list_items(pqxx::connection& database,
+                                                   const std::string& viewer,
+                                                   int list_number) {
+    pqxx::read_transaction action{database};
+    const pqxx::result access = action.exec_params(
+        "SELECT can_user_access_list($1, $2) AS ok",
+        list_number,
+        viewer);
+    if (!access[0]["ok"].as<bool>()) return std::nullopt;
+
+    const pqxx::result result = action.exec_params(
+        "SELECT i.symbol, i.shares, lp.close::text AS last_close, "
+        "       lp.trade_date::text AS last_date, "
+        "       round(i.shares * lp.close, 2)::text AS market_value "
+        "FROM ListItems i "
+        "LEFT JOIN LATERAL ("
+        "  SELECT d.close, d.trade_date FROM DailyPrices d "
+        "  WHERE d.symbol = i.symbol ORDER BY d.trade_date DESC LIMIT 1"
+        ") lp ON TRUE "
+        "WHERE i.list_id = $1 "
+        "ORDER BY i.symbol",
+        list_number);
+
+    std::vector<ListItemRow> items;
+    items.reserve(result.size());
+    for (const auto& row : result) {
+        items.push_back(ListItemRow{
+            row["symbol"].as<std::string>(),
+            row["shares"].as<int>(),
+            text_or_empty(row["last_close"]),
+            text_or_empty(row["last_date"]),
+            text_or_empty(row["market_value"])
+        });
+    }
+    return items;
+}
+
+bool delete_stock_list(pqxx::connection& database,
+                       const std::string& owner,
+                       int list_number) {
+    pqxx::work action{database};
+    const pqxx::result result = action.exec_params(
+        "DELETE FROM StockLists WHERE list_id = $1 AND creator_username = $2",
+        list_number,
+        owner);
+    action.commit();
+    return result.affected_rows() == 1;
+}
+
 } // namespace stocknet::db
