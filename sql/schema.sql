@@ -1,9 +1,9 @@
 -- stocknet: schema for the stock portfolio + social network app.
 -- Target: PostgreSQL 19 (also runs on 13+). Uses no extensions.
 -- Run on an empty database:  psql -d <db> -v ON_ERROR_STOP=1 -f sql/schema.sql
- 
+
 BEGIN;
- 
+
 -- ---------------------------------------------------------------------------
 -- Users
 -- ---------------------------------------------------------------------------
@@ -16,14 +16,14 @@ CREATE TABLE Users (
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK (username ~ '^[A-Za-z0-9_]{3,32}$')
 );
- 
+
 -- ---------------------------------------------------------------------------
 -- Stocks and prices
 -- ---------------------------------------------------------------------------
 CREATE TABLE Stocks (
     symbol  VARCHAR(10) PRIMARY KEY
 );
- 
+
 -- One table holds both the read-only historical data (is_historical = TRUE)
 -- and user-entered daily data (is_historical = FALSE), so this table is
 -- itself the "unified view" the spec asks for.
@@ -45,10 +45,10 @@ CREATE TABLE DailyPrices (
         OR high IS NULL
         OR low IS NULL
         OR high >= low
-    ),    
+    ),
     CHECK (volume IS NULL OR volume >= 0)
 );
- 
+
 -- Historical rows are read-only: block UPDATE and DELETE on them.
 CREATE FUNCTION protect_historical_prices() RETURNS trigger AS $$
 BEGIN
@@ -61,11 +61,11 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
- 
+
 CREATE TRIGGER daily_prices_read_only_history
     BEFORE UPDATE OR DELETE ON DailyPrices
     FOR EACH ROW EXECUTE FUNCTION protect_historical_prices();
- 
+
 -- ---------------------------------------------------------------------------
 -- Portfolios and holdings
 -- ---------------------------------------------------------------------------
@@ -76,7 +76,7 @@ CREATE TABLE Portfolios (
     cash            NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (cash >= 0),
     UNIQUE (owner_username, name)
 );
- 
+
 -- A row exists only while shares > 0. The app deletes the row when a sale
 -- brings the position to zero.
 CREATE TABLE HoldsStock (
@@ -85,7 +85,7 @@ CREATE TABLE HoldsStock (
     shares        INT         NOT NULL CHECK (shares > 0),
     PRIMARY KEY (portfolio_id, symbol)
 );
- 
+
 -- ---------------------------------------------------------------------------
 -- Transactions (disjoint ISA: every transaction is exactly one of
 -- TRADE or CASH, enforced by the kind column + composite foreign keys)
@@ -97,7 +97,7 @@ CREATE TABLE TransactionHistory (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (transaction_id, kind)
 );
- 
+
 CREATE TABLE Trade (
     transaction_id   BIGINT        PRIMARY KEY,
     kind             VARCHAR(5)    NOT NULL DEFAULT 'TRADE' CHECK (kind = 'TRADE'),
@@ -108,7 +108,7 @@ CREATE TABLE Trade (
     FOREIGN KEY (transaction_id, kind)
         REFERENCES TransactionHistory(transaction_id, kind) ON DELETE CASCADE
 );
- 
+
 -- DEPOSIT / WITHDRAWAL move money to or from an external bank account.
 -- TRANSFER moves money from TransactionHistory.portfolio_id to
 -- destination_portfolio_id (both must belong to the same user; app-checked).
@@ -122,7 +122,7 @@ CREATE TABLE CashMovement (
     FOREIGN KEY (transaction_id, kind)
         REFERENCES TransactionHistory(transaction_id, kind) ON DELETE CASCADE
 );
- 
+
 -- ---------------------------------------------------------------------------
 -- Stock lists, sharing, reviews
 -- ---------------------------------------------------------------------------
@@ -137,21 +137,21 @@ CREATE TABLE StockLists (
     is_public         BOOLEAN     NOT NULL DEFAULT FALSE,
     UNIQUE (creator_username, name)
 );
- 
+
 CREATE TABLE ListItems (
     list_id  INT         NOT NULL REFERENCES StockLists(list_id) ON DELETE CASCADE,
     symbol   VARCHAR(10) NOT NULL REFERENCES Stocks(symbol),
     shares   INT         NOT NULL CHECK (shares > 0),
     PRIMARY KEY (list_id, symbol)
 );
- 
+
 -- The app checks that username is a friend of the creator before inserting.
 CREATE TABLE SharedWith (
     list_id   INT         NOT NULL REFERENCES StockLists(list_id) ON DELETE CASCADE,
     username  VARCHAR(32) NOT NULL REFERENCES Users(username) ON DELETE CASCADE,
     PRIMARY KEY (list_id, username)
 );
- 
+
 -- One review per (list, user). Deleting a list deletes its reviews.
 -- The app checks the list is accessible to the reviewer before inserting.
 CREATE TABLE Reviews (
@@ -162,7 +162,7 @@ CREATE TABLE Reviews (
     updated_at   TIMESTAMPTZ   NOT NULL DEFAULT now(),
     PRIMARY KEY (list_id, username)
 );
- 
+
 -- ---------------------------------------------------------------------------
 -- Friendships: one row per unordered pair of users, kept after
 -- rejection/removal so the 5-minute resend rule can be checked.
@@ -184,11 +184,11 @@ CREATE TABLE Friendships (
     PRIMARY KEY (requester, requestee),
     CHECK (requester <> requestee)
 );
- 
+
 -- Blocks (a,b) and (b,a) from coexisting.
 CREATE UNIQUE INDEX friendships_unordered_pair
     ON Friendships (LEAST(requester, requestee), GREATEST(requester, requestee));
- 
+
 -- ---------------------------------------------------------------------------
 -- Statistics cache. Per-stock and per-pair results are cached separately so
 -- that a pair computed for one portfolio is reused by any portfolio or list
@@ -204,7 +204,7 @@ CREATE TABLE StockStatsCache (
     PRIMARY KEY (symbol, start_date, end_date),
     CHECK (start_date <= end_date)
 );
- 
+
 CREATE TABLE PairStatsCache (
     symbol_a     VARCHAR(10) NOT NULL REFERENCES Stocks(symbol) ON DELETE CASCADE,
     symbol_b     VARCHAR(10) NOT NULL REFERENCES Stocks(symbol) ON DELETE CASCADE,
@@ -217,7 +217,7 @@ CREATE TABLE PairStatsCache (
     CHECK (symbol_a < symbol_b),
     CHECK (start_date <= end_date)
 );
- 
+
 -- New or changed prices invalidate every cached result whose interval covers
 -- an affected date. All symbols are invalidated (not only the changed one)
 -- because beta depends on the market return, which uses every stock.
@@ -235,22 +235,22 @@ BEGIN
     RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
- 
+
 CREATE TRIGGER daily_prices_invalidate_cache_ins
     AFTER INSERT ON DailyPrices
     REFERENCING NEW TABLE AS changed_rows
     FOR EACH STATEMENT EXECUTE FUNCTION invalidate_stats_cache();
- 
+
 CREATE TRIGGER daily_prices_invalidate_cache_upd
     AFTER UPDATE ON DailyPrices
     REFERENCING NEW TABLE AS changed_rows
     FOR EACH STATEMENT EXECUTE FUNCTION invalidate_stats_cache();
- 
+
 CREATE TRIGGER daily_prices_invalidate_cache_del
     AFTER DELETE ON DailyPrices
     REFERENCING OLD TABLE AS changed_rows
     FOR EACH STATEMENT EXECUTE FUNCTION invalidate_stats_cache();
- 
+
 -- ---------------------------------------------------------------------------
 -- Indexes for common access paths not covered by a primary key
 -- ---------------------------------------------------------------------------
@@ -261,5 +261,5 @@ CREATE INDEX stock_lists_by_creator    ON StockLists (creator_username);
 CREATE INDEX stock_lists_public        ON StockLists (list_id) WHERE is_public;
 CREATE INDEX shared_with_by_user       ON SharedWith (username);
 CREATE INDEX friendships_by_requestee  ON Friendships (requestee, status);
- 
+
 COMMIT;

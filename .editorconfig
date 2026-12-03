@@ -1,0 +1,17 @@
+# Editor settings shared by the team (most editors read this file;
+# VS Code needs the EditorConfig extension).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cpp,hpp,sql,sh}]
+indent_style = space
+indent_size = 4
+
+# make requires tabs before recipe lines.
+[Makefile]
+indent_style = tab
