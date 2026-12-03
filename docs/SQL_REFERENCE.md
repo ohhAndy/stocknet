@@ -1,18 +1,15 @@
 # SQL reference
 
-For each function in the project spec, this lists the SQL the app runs for it:
-the menu option, the spec requirement, the C++ function that sends the SQL, and
-the SQL itself. It is meant for the live demo ("show the SQL queries used to
-implement each of these functions") and as a report appendix.
+For each function in the project specification: the menu option, the
+requirement, the C++ function that sends the SQL, and the SQL itself.
 
-The SQL below is what `STOCKNET_SHOW_SQL=1 bin/stocknet` prints, so the same
-text appears on screen during the demo. `$1, $2, ...` are bound parameters:
-user input never becomes part of the SQL text. Each menu option runs in
-one transaction (`pqxx::work`, or `pqxx::read_transaction` for reads), so
-a failed check rolls back everything before it.
+The SQL is shown as `STOCKNET_SHOW_SQL=1 bin/stocknet` prints it. `$1, $2, ...`
+are bound parameters, so user input never becomes part of the SQL text. Each
+menu option runs in one transaction (`pqxx::work`, or `pqxx::read_transaction`
+for reads), so a failed check rolls back everything before it.
 
-To demo: `scripts/reset_db.sh <csv> && scripts/seed_demo.sh`, then
-`STOCKNET_SHOW_SQL=1 bin/stocknet`. The seed's users all have the password
+To try it: `scripts/reset_db.sh <csv> && scripts/seed_demo.sh`, then
+`STOCKNET_SHOW_SQL=1 bin/stocknet`. The seeded users all have the password
 `demo`.
 
 ## Index
@@ -33,7 +30,7 @@ To demo: `scripts/reset_db.sh <csv> && scripts/seed_demo.sh`, then
 | Stock list statistics | 27 | [Statistics](#27-stock-list-statistics) |
 | Send, accept/reject, remove friends; 5-minute rule | 4, 5, 6 | [Friends](#friends) |
 | View friends, incoming and outgoing requests | 7, 8, 35 | [Friends](#7-8-35-view-friends-and-requests) |
-| Create, share, make public, delete stock lists | 9–12, 34 | [Stock lists](#stock-lists) |
+| Create, share, make public, delete stock lists | 9-12, 34 | [Stock lists](#stock-lists) |
 | View accessible lists tagged private/shared/public | 13 | [Stock lists](#13-list-accessible-lists) |
 | Stock list contents | 31, 32, 33 | [Stock lists](#31-32-33-list-contents) |
 | Write/edit, delete, view reviews | 28, 29, 30 | [Reviews](#reviews) |
