@@ -2,10 +2,10 @@
 
 namespace stocknet::db {
 
-bool send_friend_request(pqxx::connection& database,
-                         const std::string& sender,
-                         const std::string& receiver) {
-    if (sender == receiver) return false;
+FriendRequestResult send_friend_request(pqxx::connection& database,
+                                        const std::string& sender,
+                                        const std::string& receiver) {
+    if (sender == receiver) return {FriendRequestStatus::ToSelf};
 
     pqxx::work action{database};
 
@@ -15,7 +15,7 @@ bool send_friend_request(pqxx::connection& database,
         receiver);
     if (people.size() != 2) {
         action.abort();
-        return false;
+        return {FriendRequestStatus::UnknownUser};  // the sender is logged in, so it exists
     }
 
     const pqxx::result old_request = action.exec_params(
@@ -34,16 +34,21 @@ bool send_friend_request(pqxx::connection& database,
             sender,
             receiver);
         action.commit();
-        return true;
+        return {FriendRequestStatus::Sent};
     }
 
     const auto row = old_request[0];
     const std::string last_sender = row["requester"].as<std::string>();
     const std::string state = row["status"].as<std::string>();
 
-    if (state == "PENDING" || state == "ACCEPTED") {
+    if (state == "ACCEPTED") {
         action.abort();
-        return false;
+        return {FriendRequestStatus::AlreadyFriends};
+    }
+    if (state == "PENDING") {
+        action.abort();
+        return {last_sender == sender ? FriendRequestStatus::AlreadySent
+                                      : FriendRequestStatus::AlreadyReceived};
     }
 
     // Only a rejected requester waits 5 minutes before asking the same person
@@ -51,11 +56,13 @@ bool send_friend_request(pqxx::connection& database,
     // send a request right away.
     if (state == "REJECTED" && last_sender == sender) {
         const pqxx::result wait_check = action.exec_params(
-            "SELECT ($1::timestamptz <= now() - interval '5 minutes') AS allowed",
+            "SELECT ceil(extract(epoch FROM $1::timestamptz + interval '5 minutes' - now()))::int "
+            "       AS wait_seconds",
             row["updated_at"].c_str());
-        if (!wait_check[0]["allowed"].as<bool>()) {
+        const int wait_seconds = wait_check[0]["wait_seconds"].as<int>();
+        if (wait_seconds > 0) {
             action.abort();
-            return false;
+            return {FriendRequestStatus::Cooldown, wait_seconds};
         }
     }
 
@@ -68,7 +75,7 @@ bool send_friend_request(pqxx::connection& database,
         receiver);
 
     action.commit();
-    return true;
+    return {FriendRequestStatus::Sent};
 }
 
 bool respond_friend_request(pqxx::connection& database,

@@ -44,9 +44,24 @@ bool authenticate_user(pqxx::connection& conn,
                        const std::string& plain_password);
 
 // For Friends (db/friends.cpp)
-bool send_friend_request(pqxx::connection& conn,
-                         const std::string& requester,
-                         const std::string& requestee);
+enum class FriendRequestStatus {
+    Sent,
+    ToSelf,
+    UnknownUser,
+    AlreadySent,       // requester's earlier request is still pending
+    AlreadyReceived,   // the other user already sent one; respond to it instead
+    AlreadyFriends,
+    Cooldown,          // requester was rejected less than 5 minutes ago
+};
+
+struct FriendRequestResult {
+    FriendRequestStatus status;
+    int wait_seconds = 0;  // set for Cooldown: time left before a resend
+};
+
+FriendRequestResult send_friend_request(pqxx::connection& conn,
+                                        const std::string& requester,
+                                        const std::string& requestee);
 
 bool respond_friend_request(pqxx::connection& conn,
                             const std::string& requestee,

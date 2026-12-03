@@ -16,9 +16,33 @@ void send_request(pqxx::connection& database, const Session& login, std::istream
         return;
     }
 
-    const bool worked = db::send_friend_request(database, *login.username, friend_name);
-    screen << (worked ? "Friend request sent.\n"
-               : "Could not send request (missing user, cooldown, or invalid state).\n");
+    const auto result = db::send_friend_request(database, *login.username, friend_name);
+    switch (result.status) {
+    case db::FriendRequestStatus::Sent:
+        screen << "Friend request sent.\n";
+        break;
+    case db::FriendRequestStatus::ToSelf:
+        screen << "You can't send a friend request to yourself.\n";
+        break;
+    case db::FriendRequestStatus::UnknownUser:
+        screen << "No user named " << friend_name << ".\n";
+        break;
+    case db::FriendRequestStatus::AlreadySent:
+        screen << "You already sent " << friend_name << " a friend request. It's still pending.\n";
+        break;
+    case db::FriendRequestStatus::AlreadyReceived:
+        screen << friend_name << " already sent you a friend request. Accept it with option 5.\n";
+        break;
+    case db::FriendRequestStatus::AlreadyFriends:
+        screen << "You and " << friend_name << " are already friends.\n";
+        break;
+    case db::FriendRequestStatus::Cooldown: {
+        const int minutes = (result.wait_seconds + 59) / 60;  // round up
+        screen << friend_name << " rejected your last request. You can send another in "
+               << minutes << (minutes == 1 ? " minute" : " minutes") << ".\n";
+        break;
+    }
+    }
 }
 
 void respond_request(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {

@@ -114,22 +114,22 @@ alice "Logged out from alice." 3
 alice "You must log in first." 3 13
 ok "Registration, duplicate account, login, logout, and login guard"
 
-send_failed="Could not send request"
-alice "$send_failed" 4 alice
-alice "$send_failed" 4 nobody
+alice "You can't send a friend request to yourself." 4 alice
+alice "No user named nobody." 4 nobody
 alice "Friend request sent." 4 bob
-alice "$send_failed" 4 bob
-bob "$send_failed" 4 alice
+alice "You already sent bob a friend request. It's still pending." 4 bob
+bob "alice already sent you a friend request. Accept it with option 5." 4 alice
 bob "- from alice at " 8
 alice "No incoming requests." 8
 alice "No matching pending request found." 5 bob y
 bob "Request rejected." 5 alice n
-alice "$send_failed" 4 bob
+alice "bob rejected your last request. You can send another in 5 minutes." 4 bob
 bob "Friend request sent." 4 alice
 alice "Request rejected." 5 bob n
-bob "$send_failed" 4 alice
+bob "alice rejected your last request. You can send another in" 4 alice
 alice "Friend request sent." 4 " bob "
 bob "Request accepted." 5 " alice " Yes
+alice "You and bob are already friends." 4 bob
 bob "No incoming requests." 8
 alice "- bob (" 7
 bob "- alice (" 7
@@ -179,7 +179,8 @@ bob "No friends yet." 7
 expect_sql 0 "SELECT count(*) FROM Friendships WHERE status = 'ACCEPTED' AND 'alice' IN (requester, requestee)"
 alice "Friend request sent." 4 bob
 bob "Request rejected." 5 alice n
-alice "$send_failed" 4 bob
+sql -c "UPDATE Friendships SET updated_at = now() - interval '4 minutes 30 seconds'"
+alice "You can send another in 1 minute." 4 bob
 sql -c "UPDATE Friendships SET updated_at = now() - interval '6 minutes'"
 alice "Friend request sent." 4 bob
 ok "Friend removal, rejection cooldown and cooldown expiry"
