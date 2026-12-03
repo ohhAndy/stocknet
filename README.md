@@ -6,12 +6,14 @@ PostgreSQL 19 with [libpqxx](https://github.com/jtv/libpqxx).
 ## Layout
 
 ```
-Makefile            build rules (sources: src/*.cpp, objects: build/, binary: bin/stocknet)
+Makefile            build rules (sources: src/, src/ui/, src/db/; objects: build/, binary: bin/stocknet)
 sql/schema.sql      tables and constraints
 sql/load.sql        bulk-loads the CSV data
 sql/functions.sql   stats functions and the unified price view
 sql/indexes.sql     extra indexes
-src/                application code
+src/main.cpp        menu loop
+src/ui/             UI layer: prompts and output, one file per feature
+src/db/             DB layer: SQL via libpqxx, one file per feature
 scripts/reset_db.sh rebuilds the database from scratch
 scripts/test_current.sh end-to-end tests on a throwaway server (PG_HOME=... to pick one)
 docs/               design notes (DESIGN_CHANGES.md)

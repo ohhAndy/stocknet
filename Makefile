@@ -12,7 +12,8 @@ CPPFLAGS += -I$(PG_HOME)/include
 LDFLAGS  += -L$(PG_HOME)/lib -Wl,-rpath,$(PG_HOME)/lib
 LDLIBS   += -lpqxx -lpq
 
-SRCS   = $(wildcard src/*.cpp)
+# main.cpp plus the ui/ and db/ layers. Objects mirror the folders under build/.
+SRCS   = $(wildcard src/*.cpp src/ui/*.cpp src/db/*.cpp)
 OBJS   = $(SRCS:src/%.cpp=build/%.o)
 DEPS   = $(OBJS:.o=.d)
 TARGET = bin/stocknet
@@ -24,10 +25,12 @@ all: $(TARGET)
 $(TARGET): $(OBJS) | bin
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-build/%.o: src/%.cpp | build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
+# -Isrc lets every file include headers by their path from src/, e.g. "db/db.hpp".
+build/%.o: src/%.cpp
+	@mkdir -p $(@D)
+	$(CXX) -Isrc $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
 
-build bin:
+bin:
 	mkdir -p $@
 
 run: $(TARGET)

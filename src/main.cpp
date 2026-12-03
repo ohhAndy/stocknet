@@ -2,8 +2,8 @@
 #include <iostream>
 #include <string>
 
-#include "db.hpp"
-#include "ui.hpp"
+#include "db/db.hpp"
+#include "ui/ui.hpp"
 
 namespace {
 

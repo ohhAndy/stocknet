@@ -61,9 +61,36 @@ These rules need cross-table checks, which a CHECK can't do. Put them in the C++
 
 ## Portfolios, market data, stats and reviews
 
-Code: `src/portfolio.cpp`, `src/stocks.cpp`, `src/reviews.cpp` (UI) and
-`src/db_portfolio.cpp`, `src/db_stocks.cpp`, `src/db_reviews.cpp` (DB layer,
-declared in `db.hpp`). Menu options 14–30.
+Code: `src/ui/portfolio.cpp`, `src/ui/stocks.cpp`, `src/ui/reviews.cpp` (UI)
+and `src/db/portfolio.cpp`, `src/db/stocks.cpp`, `src/db/reviews.cpp` (DB
+layer, declared in `src/db/db.hpp`). Menu options 14–30.
+
+## Code layout and where SQL lives
+
+```
+src/main.cpp   menu loop
+src/ui/        prompts, input checks, output   (ui.hpp, input.hpp)
+src/db/        SQL through libpqxx             (db.hpp; db.cpp holds connect())
+```
+
+Each feature has one file in each layer with the same name: `auth`,
+`friends`, `lists`, `portfolio`, `stocks`, `reviews`. Files include headers
+by their path from `src/` (`#include "db/db.hpp"`). UI files never contain
+SQL, and DB files never print.
+
+Queries are written inline in the `src/db/*.cpp` files by default. A query becomes
+a SQL function in `functions.sql` only when it is:
+
+1. heavy, multi-step computation that should run next to the data in one
+   round trip (`get_stock_stats`, `get_pair_stats`, `predict_prices`), or
+2. a business rule reused in several places, especially from other SQL
+   (`can_user_access_list`, `get_accessible_lists`, `get_visible_reviews`).
+
+Each rule is defined once. For example, the list access rule is used by the
+C++ code and by `get_visible_reviews` through the same SQL function. For
+simple lookups the choice has no measurable speed impact: both forms are one
+round trip with the same plan. The stats functions are where SQL functions pay
+off, because they avoid shipping price rows to the app.
 
 ### Design decisions (worth stating in the report)
 
@@ -107,13 +134,13 @@ declared in `db.hpp`). Menu options 14–30.
 1. **List contents have no owner.** Neither split covers adding or removing
    stocks in a list (ListItems), deleting a list, or viewing a list's stocks.
    The spec needs all three, and list stats need ListItems. They fit naturally
-   in `lists.cpp`. The tests insert ListItems via SQL for now.
-2. **`db::list_reviews_for_list` ignores visibility.** It returns every
-   review on a list. The UI uses `db::list_visible_reviews` instead. Suggest
-   removing the old one from `db.hpp` so nobody calls it by mistake.
+   in `src/ui/lists.cpp` and `src/db/lists.cpp`. The tests insert ListItems via SQL for now.
+2. ~~`db::list_reviews_for_list` ignores visibility.~~ Removed, along with
+   the other unused functions (`user_exists`, `can_user_review_list`, the C++
+   copy of `can_user_access_list`, and the SQL `get_accepted_friends`).
 3. **Can a creator review their own list?** Currently yes, because
-   `can_user_review_list` equals access. Change that function if the answer
-   is no.
+   `write_review` only checks `can_user_access_list`. Add a creator check in
+   `db::write_review` if the answer is no.
 4. **Reviews after access is revoked.** If a list is unshared or made
    private, existing reviews stay. The reviewer can no longer see theirs; the
    creator still sees all and can delete them.

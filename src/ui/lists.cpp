@@ -1,8 +1,8 @@
-#include "ui.hpp"
+#include "ui/ui.hpp"
 
 #include <iostream>
 
-#include "db.hpp"
+#include "db/db.hpp"
 
 namespace stocknet::ui::lists {
 

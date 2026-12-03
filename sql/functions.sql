@@ -1,19 +1,16 @@
 -- functions.sql
--- Stats functions and the unified price view.
-CREATE OR REPLACE FUNCTION get_accepted_friends(p_username VARCHAR)
-RETURNS TABLE(other_user VARCHAR, updated_at TIMESTAMPTZ) AS $$
-	SELECT
-		CASE
-			WHEN f.requester = p_username THEN f.requestee
-			ELSE f.requester
-		END AS other_user,
-		f.updated_at
-	FROM Friendships f
-	WHERE f.status = 'ACCEPTED'
-	  AND (f.requester = p_username OR f.requestee = p_username)
-	ORDER BY other_user;
-$$ LANGUAGE sql STABLE;
+-- SQL functions used by the app and by each other.
+--
+-- Rule: write queries inline in src/db/*.cpp by default. Make a SQL function
+-- only when it is
+--   1. heavy, multi-step computation that should run next to the data in one
+--      round trip (get_stock_stats, get_pair_stats, predict_prices), or
+--   2. a business rule reused in several places, especially from other SQL
+--      (can_user_access_list, get_accessible_lists, get_visible_reviews).
 
+-- Access rule for stock lists: the creator, anyone if public, or a user the
+-- list is shared with. get_accessible_lists is the list form of
+-- can_user_access_list; keep the two in step.
 CREATE OR REPLACE FUNCTION get_accessible_lists(p_username VARCHAR)
 RETURNS TABLE(
 	list_id INT,

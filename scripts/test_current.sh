@@ -130,9 +130,8 @@ bob "Request accepted." 5 alice y
 bob "No incoming requests." 8
 alice "- bob (" 7
 bob "- alice (" 7
-expect_sql bob "SELECT other_user FROM get_accepted_friends('alice')"
-expect_sql alice "SELECT other_user FROM get_accepted_friends('bob')"
-expect_sql "" "SELECT other_user FROM get_accepted_friends('charlie')"
+expect_sql "alice|bob" "SELECT requester, requestee FROM Friendships WHERE status = 'ACCEPTED'"
+expect_sql 0 "SELECT count(*) FROM Friendships WHERE status = 'ACCEPTED' AND 'charlie' IN (requester, requestee)"
 ok "Friend requests, duplicate prevention, rejection, retry, and acceptance"
 
 alice "Created list #" 9 Watchlist n
@@ -170,7 +169,7 @@ ok "Stock list creation, owner checks, sharing, unsharing, and visibility"
 bob "Friend removed." 6 alice
 alice "No friends yet." 7
 bob "No friends yet." 7
-expect_sql "" "SELECT other_user FROM get_accepted_friends('alice')"
+expect_sql 0 "SELECT count(*) FROM Friendships WHERE status = 'ACCEPTED' AND 'alice' IN (requester, requestee)"
 alice "$send_failed" 4 bob
 sql -c "UPDATE Friendships SET updated_at = now() - interval '6 minutes'"
 alice "Friend request sent." 4 bob

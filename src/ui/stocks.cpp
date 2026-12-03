@@ -1,4 +1,4 @@
-#include "ui.hpp"
+#include "ui/ui.hpp"
 
 #include <algorithm>
 #include <iomanip>
@@ -6,8 +6,8 @@
 #include <sstream>
 #include <vector>
 
-#include "db.hpp"
-#include "ui_input.hpp"
+#include "db/db.hpp"
+#include "ui/input.hpp"
 
 namespace stocknet::ui::stocks {
 

@@ -1,10 +1,10 @@
-#include "ui.hpp"
+#include "ui/ui.hpp"
 
 #include <iomanip>
 #include <iostream>
 
-#include "db.hpp"
-#include "ui_input.hpp"
+#include "db/db.hpp"
+#include "ui/input.hpp"
 
 namespace stocknet::ui::portfolio {
 
