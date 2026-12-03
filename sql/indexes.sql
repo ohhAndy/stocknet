@@ -1,4 +1,3 @@
--- indexes.sql
 CREATE INDEX IF NOT EXISTS friendships_by_requester_status_updated
     ON Friendships (requester, status, updated_at DESC);
 

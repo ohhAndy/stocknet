@@ -174,8 +174,6 @@ CREATE TABLE Reviews (
 --   REMOVED   unfriended. The app stores the removed user as requester and
 --             the remover as requestee; the removed user may send a new
 --             request when updated_at <= now() - 5 min, the remover right away.
--- On a new request for an existing pair, the app UPDATEs the row
--- (requester, requestee, status = 'PENDING', updated_at = now()).
 -- ---------------------------------------------------------------------------
 CREATE TABLE Friendships (
     requester   VARCHAR(32) NOT NULL REFERENCES Users(username) ON DELETE CASCADE,

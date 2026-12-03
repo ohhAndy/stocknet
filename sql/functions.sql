@@ -1,12 +1,5 @@
--- functions.sql
--- SQL functions used by the app and by each other.
---
--- Rule: write queries inline in src/db/*.cpp by default. Make a SQL function
--- only when it is
---   1. heavy, multi-step computation that should run next to the data in one
---      round trip (get_stock_stats, get_pair_stats, predict_prices), or
---   2. a business rule reused in several places, especially from other SQL
---      (can_user_access_list, get_accessible_lists, get_visible_reviews).
+-- SQL functions: the statistics and prediction computations, and the list
+-- access and review visibility rules shared by several queries.
 
 -- Access rule for stock lists: the creator, anyone if public, or a user the
 -- list is shared with. get_accessible_lists is the list form of

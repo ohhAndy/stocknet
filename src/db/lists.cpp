@@ -108,7 +108,6 @@ bool unshare_list_with_user(pqxx::connection& database,
 std::vector<ListRow> list_accessible_lists(pqxx::connection& database,
                                            const std::string& user_name) {
     pqxx::read_transaction action{database};
-    // The access rule lives in SQL (functions.sql), next to can_user_access_list.
     const pqxx::result result = run_sql(action,
         "SELECT list_id, creator_username, name, visibility "
         "FROM get_accessible_lists($1) "

@@ -1,5 +1,3 @@
-# Editor settings shared by the team (most editors read this file;
-# VS Code needs the EditorConfig extension).
 root = true
 
 [*]

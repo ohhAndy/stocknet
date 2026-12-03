@@ -33,7 +33,7 @@ struct ReviewRow {
     std::string updated_at;
 };
 
-// For Auth (db/auth.cpp)
+// Auth (db/auth.cpp)
 bool create_user(pqxx::connection& conn,
                  const std::string& username,
                  const std::string& plain_password);
@@ -42,7 +42,7 @@ bool authenticate_user(pqxx::connection& conn,
                        const std::string& username,
                        const std::string& plain_password);
 
-// For Friends (db/friends.cpp)
+// Friends (db/friends.cpp)
 enum class FriendRequestStatus {
     Sent,
     ToSelf,
@@ -83,7 +83,7 @@ std::vector<FriendRow> list_incoming_requests(pqxx::connection& conn,
 std::vector<FriendRow> list_outgoing_requests(pqxx::connection& conn,
                                               const std::string& username);
 
-// For Lists and sharing (db/lists.cpp)
+// Lists and sharing (db/lists.cpp)
 std::optional<int> create_stock_list(pqxx::connection& conn,
                                      const std::string& creator_username,
                                      const std::string& name,
@@ -149,7 +149,7 @@ bool delete_stock_list(pqxx::connection& conn,
                        const std::string& owner_username,
                        int list_id);
 
-// For Portfolios (db/portfolio.cpp)
+// Portfolios (db/portfolio.cpp)
 enum class TxStatus {
     Ok,
     NotFound,
@@ -238,7 +238,7 @@ std::optional<std::vector<TransactionRow>> list_transactions(pqxx::connection& c
                                                              const std::string& owner_username,
                                                              int portfolio_id,
                                                              int limit);
-// For Market data (db/stocks.cpp)
+// Market data (db/stocks.cpp)
 enum class PriceWriteStatus {
     Inserted,
     Updated,
@@ -276,7 +276,7 @@ struct Prediction {
 std::vector<Prediction> predict_prices(pqxx::connection& conn,
                                        const std::string& symbol,
                                        int days_ahead);
-// For Stats (db/stocks.cpp)
+// Stats (db/stocks.cpp)
 struct DateRange {
     std::string start;
     std::string end;
@@ -317,7 +317,7 @@ std::optional<StatsReport> list_stats(pqxx::connection& conn,
                                       const std::string& viewer_username,
                                       int list_id,
                                       const DateRange& range);
-// For Reviews (db/reviews.cpp)
+// Reviews (db/reviews.cpp)
 enum class ReviewStatus {
     Created,
     Updated,

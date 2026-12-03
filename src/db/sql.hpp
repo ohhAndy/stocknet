@@ -1,12 +1,8 @@
 #pragma once
 
-// Internal to src/db/: every query in the DB layer runs through run_sql().
-//
-// With STOCKNET_SHOW_SQL set (to anything but "0"), each query is printed to
-// stderr before it runs: the SQL laid out one clause per line, the parameter
-// values, and how many rows came back. This is what the demo uses to show
-// "the SQL queries used to implement each function". With the variable unset,
-// run_sql() is exactly exec_params().
+// Every query in src/db/ runs through run_sql(). With STOCKNET_SHOW_SQL set
+// (to anything but "0"), each query is printed to stderr with its parameter
+// values and row count.
 
 #include <pqxx/pqxx>
 

@@ -12,18 +12,14 @@ namespace ui = stocknet::ui;
 using Db = pqxx::connection;
 using Session = ui::Session;
 
-// One menu entry: what the user types, what the menu shows, and what runs.
-// Each action is a lambda with no captures, so it converts to a plain
-// function pointer.
+// One menu entry: the key the user types, its label, and its action.
 struct MenuItem {
     std::string_view key;
     std::string_view label;
     void (*action)(Db&, Session&);
 };
 
-// The menu, in display order. An entry with an empty key prints a blank line
-// between groups. Options added later (31-35) keep the existing numbers
-// unchanged but are shown with the other options of their group.
+// The menu in display order. An empty entry prints a blank line between groups.
 const MenuItem kMenu[] = {
     {"1", "Register", [](Db& db, Session& s) { ui::auth::register_user(db, s, std::cin, std::cout); }},
     {"2", "Login", [](Db& db, Session& s) { ui::auth::login_user(db, s, std::cin, std::cout); }},
