@@ -99,4 +99,194 @@ bool can_user_review_list(pqxx::connection& conn,
 
 std::vector<ReviewRow> list_reviews_for_list(pqxx::connection& conn, int list_id);
 
+// For Portfolios
+enum class TxStatus {
+	Ok,
+	NotFound,
+	InvalidAmount,
+	InsufficientCash,
+	InsufficientShares,
+	UnknownSymbol,
+	NoPrice,
+	SamePortfolio,
+};
+
+struct PortfolioRow {
+	int portfolio_id;
+	std::string name;
+	std::string cash;
+	std::string stock_value;
+	std::string total_value;
+};
+
+struct HoldingRow {
+	std::string symbol;
+	int shares;
+	std::string last_close;
+	std::string last_date;
+	std::string market_value;
+};
+
+struct TransactionRow {
+	long long transaction_id;
+	std::string created_at;
+	std::string action;
+	std::string symbol;
+	int quantity;
+	std::string price;
+	std::string cash_delta;
+	std::optional<int> other_portfolio_id;
+};
+
+struct TradeResult {
+	TxStatus status;
+	std::string price;
+	std::string total;
+	std::string price_date;
+};
+
+std::optional<int> create_portfolio(pqxx::connection& conn,
+									const std::string& owner_username,
+									const std::string& name);
+
+std::vector<PortfolioRow> list_portfolios(pqxx::connection& conn,
+										  const std::string& owner_username);
+
+std::optional<std::vector<HoldingRow>> get_holdings(pqxx::connection& conn,
+													const std::string& owner_username,
+													int portfolio_id);
+
+TxStatus deposit_cash(pqxx::connection& conn,
+					  const std::string& owner_username,
+					  int portfolio_id,
+					  const std::string& amount);
+
+TxStatus withdraw_cash(pqxx::connection& conn,
+					   const std::string& owner_username,
+					   int portfolio_id,
+					   const std::string& amount);
+
+TxStatus transfer_cash(pqxx::connection& conn,
+					   const std::string& owner_username,
+					   int from_portfolio_id,
+					   int to_portfolio_id,
+					   const std::string& amount);
+
+TradeResult buy_stock(pqxx::connection& conn,
+					  const std::string& owner_username,
+					  int portfolio_id,
+					  const std::string& symbol,
+					  int quantity);
+
+TradeResult sell_stock(pqxx::connection& conn,
+					   const std::string& owner_username,
+					   int portfolio_id,
+					   const std::string& symbol,
+					   int quantity);
+
+std::optional<std::vector<TransactionRow>> list_transactions(pqxx::connection& conn,
+															 const std::string& owner_username,
+															 int portfolio_id,
+															 int limit);
+// For Market data
+enum class PriceWriteStatus {
+	Inserted,
+	Updated,
+	HistoricalReadOnly,
+	Invalid,
+};
+
+struct PricePoint {
+	std::string trade_date;
+	std::string open;
+	std::string high;
+	std::string low;
+	std::string close;
+	std::string volume;
+};
+
+PriceWriteStatus record_daily_price(pqxx::connection& conn,
+									const std::string& symbol,
+									const std::string& trade_date,
+									const std::string& open,
+									const std::string& high,
+									const std::string& low,
+									const std::string& close,
+									const std::string& volume);
+
+std::vector<PricePoint> price_history(pqxx::connection& conn,
+									  const std::string& symbol,
+									  const std::string& period);
+
+struct Prediction {
+	std::string trade_date;
+	std::string predicted_close;
+};
+
+std::vector<Prediction> predict_prices(pqxx::connection& conn,
+									   const std::string& symbol,
+									   int days_ahead);
+// For Stats
+struct DateRange {
+	std::string start;
+	std::string end;
+};
+
+std::optional<DateRange> resolve_date_range(pqxx::connection& conn,
+											const std::string& start_text,
+											const std::string& end_text);
+
+struct StockStatRow {
+	std::string symbol;
+	int shares;
+	std::optional<double> cov;
+	std::optional<double> beta;
+	bool from_cache;
+};
+
+struct PairStatRow {
+	std::string symbol_a;
+	std::string symbol_b;
+	std::optional<double> covariance;
+	std::optional<double> correlation;
+	bool from_cache;
+};
+
+struct StatsReport {
+	DateRange range;
+	std::vector<StockStatRow> stocks;
+	std::vector<PairStatRow> pairs;
+};
+
+std::optional<StatsReport> portfolio_stats(pqxx::connection& conn,
+										   const std::string& owner_username,
+										   int portfolio_id,
+										   const DateRange& range);
+
+std::optional<StatsReport> list_stats(pqxx::connection& conn,
+									  const std::string& viewer_username,
+									  int list_id,
+									  const DateRange& range);
+// For Reviews
+enum class ReviewStatus {
+	Created,
+	Updated,
+	NoAccess,
+	Invalid,
+};
+
+ReviewStatus write_review(pqxx::connection& conn,
+						  int list_id,
+						  const std::string& username,
+						  const std::string& review_text);
+
+bool delete_review(pqxx::connection& conn,
+				   int list_id,
+				   const std::string& actor_username,
+				   const std::string& reviewer_username);
+
+std::optional<std::vector<ReviewRow>> list_visible_reviews(pqxx::connection& conn,
+														   int list_id,
+														   const std::string& viewer_username);
+
 } // namespace stocknet::db

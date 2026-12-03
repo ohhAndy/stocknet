@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drop and recreate $PGDATABASE, then load the schema and the CSV data.
+# Drop and recreate $PGDATABASE, then load the schema, data, functions and indexes.
 #
 # Usage: scripts/reset_db.sh <path/to/SP500History.csv>
 #
@@ -48,5 +48,13 @@ echo ">> Loading schema"
 
 echo ">> Loading data from $CSV"
 "${PSQL[@]}" -v csv="$CSV" -f "$SQL_DIR/load.sql"
+
+# Indexes after the load so they are built in one pass.
+echo ">> Loading functions"
+"${PSQL[@]}" -f "$SQL_DIR/functions.sql"
+
+echo ">> Building indexes"
+"${PSQL[@]}" -f "$SQL_DIR/indexes.sql"
+"${PSQL[@]}" -c "ANALYZE"
 
 echo ">> Done"

@@ -175,3 +175,157 @@ alice "$send_failed" 4 bob
 sql -c "UPDATE Friendships SET updated_at = now() - interval '6 minutes'"
 alice "Friend request sent." 4 bob
 ok "Friend removal and resend cooldown"
+
+# ---------------------------------------------------------------------------
+# Portfolios, market data, stats, reviews
+# ---------------------------------------------------------------------------
+expect_sql 2 "SELECT count(*) FROM pg_indexes WHERE indexname IN (
+  'daily_prices_symbol_date_close', 'cash_movement_by_destination')"
+ok "Trading and stats indexes load"
+
+sql -c "COPY (
+  SELECT d::date AS ts, c, c + 1, c - 1, c, 1000 * n, sym
+  FROM (
+    SELECT s.sym, d, n,
+           round((50 * s.k + n * (s.k - 1.5) + 3 * sin(n * s.k) + (n % 4) * s.k)::numeric, 4) AS c
+    FROM (VALUES (1, 'AAA'), (2, 'BBB'), (3, 'CCC')) AS s(k, sym),
+         LATERAL (
+           SELECT d, row_number() OVER (ORDER BY d) AS n
+           FROM generate_series(date '2021-03-01', date '2021-04-09', interval '1 day') AS d
+           WHERE extract(isodow FROM d) < 6
+         ) days
+  ) x
+  ORDER BY sym, d
+) TO STDOUT WITH (FORMAT csv, HEADER true)" >"$scratch/market.csv"
+sql -v csv="$scratch/market.csv" -f sql/load.sql >/dev/null
+expect_sql 90 "SELECT count(*) FROM DailyPrices WHERE symbol IN ('AAA','BBB','CCC') AND is_historical"
+last_aaa="$(sql -c "SELECT close FROM DailyPrices WHERE symbol='AAA' ORDER BY trade_date DESC LIMIT 1")"
+ok "Load second CSV"
+
+for option in {14..30}; do
+  expect_cli "You must log in first." "$option"
+done
+ok "Login guard on portfolio, stock and review options"
+
+alice "Created portfolio #" 14 Main
+alice "Created portfolio #" 14 Savings
+alice "Could not create portfolio" 14 Main
+main_id="$(sql -c "SELECT portfolio_id FROM Portfolios WHERE owner_username='alice' AND name='Main'")"
+save_id="$(sql -c "SELECT portfolio_id FROM Portfolios WHERE owner_username='alice' AND name='Savings'")"
+bob "Created portfolio #" 14 Bobs
+bob_id="$(sql -c "SELECT portfolio_id FROM Portfolios WHERE owner_username='bob'")"
+
+alice "Invalid amount" 17 "$main_id" -5
+alice "Invalid amount" 17 "$main_id" 1.234
+alice "Invalid amount" 17 "$main_id" 0
+bob "Portfolio not found or not owned by you." 17 "$main_id" 100
+alice "Deposited." 17 "$main_id" 10000.50
+alice "Insufficient cash." 18 "$main_id" 10000.51
+alice "Withdrew." 18 "$main_id" 0.50
+alice "Transferred." 19 "$main_id" "$save_id" 2500
+alice "Portfolio not found" 19 "$main_id" "$bob_id" 1
+alice "Source and destination" 19 "$main_id" "$main_id" 1
+alice "Insufficient cash." 19 "$save_id" "$main_id" 2500.01
+expect_sql "7500.00|2500.00" "SELECT
+  (SELECT cash FROM Portfolios WHERE portfolio_id=$main_id),
+  (SELECT cash FROM Portfolios WHERE portfolio_id=$save_id)"
+ok "Deposit, withdraw, transfer, ownership and cash checks"
+
+alice "Unknown symbol." 20 "$main_id" ZZZ 1
+alice "Shares must be a positive whole number." 20 "$main_id" AAA 0
+alice "Insufficient cash." 20 "$main_id" AAA 1000000
+alice "Bought 10 AAA at $last_aaa" 20 "$main_id" aaa 10
+alice "Bought 5 BBB" 20 "$main_id" BBB 5
+alice "Bought 3 CCC" 20 "$main_id" CCC 3
+alice "Bought 2 AAA" 20 "$main_id" AAA 2
+alice "Insufficient shares." 21 "$main_id" AAA 13
+alice "Sold 12 AAA" 21 "$main_id" AAA 12
+alice "Insufficient shares." 21 "$main_id" AAA 1
+alice "Bought 4 AAA" 20 "$main_id" AAA 4
+alice "Sold 1 BBB" 21 "$main_id" BBB 1
+expect_sql "AAA|4
+BBB|4
+CCC|3" "SELECT symbol, shares FROM HoldsStock WHERE portfolio_id=$main_id ORDER BY symbol"
+expect_sql t "SELECT cash = 7500 - (SELECT sum(CASE side WHEN 'BUY' THEN 1 ELSE -1 END
+                                    * round(quantity * execution_price, 2))
+                                FROM Trade JOIN TransactionHistory USING (transaction_id)
+                                WHERE portfolio_id=$main_id)
+              FROM Portfolios WHERE portfolio_id=$main_id"
+alice "AAA              4" 16 "$main_id"
+bob "Portfolio not found" 16 "$main_id"
+alice "- #$main_id Main  cash " 15
+alice "TRANSFER_OUT" 22 "$main_id" ""
+alice "TRANSFER_IN" 22 "$save_id" ""
+alice "SELL 1 BBB" 22 "$main_id" 1
+expect_sql 10 "SELECT count(*) FROM TransactionHistory WHERE portfolio_id=$main_id"
+ok "Buy, sell, holdings cleanup, valuation and transaction history"
+
+alice "Price recorded." 23 aaa 2021-04-12 "" "" "" 999 ""
+alice "Price updated." 23 AAA 2021-04-12 1 2 1 101 500
+alice "Historical data for that date is read-only." 23 AAA 2021-03-01 "" "" "" 5 ""
+alice "Invalid price data." 23 AAA not-a-date "" "" "" 5 ""
+alice "Invalid price data." 23 AAA 2021-04-13 "" 1 2 5 ""
+alice "Invalid price data." 23 AAA 2021-04-13 "" "" "" -1 ""
+alice "Price recorded." 23 NEWCO 2021-04-12 "" "" "" 10 ""
+expect_sql "101.0000|f" "SELECT close, is_historical FROM DailyPrices WHERE symbol='AAA' AND trade_date='2021-04-12'"
+expect_sql 1 "SELECT count(*) FROM Stocks WHERE symbol='NEWCO'"
+alice "Bought 1 AAA at 101.0000 (close of 2021-04-12)" 20 "$main_id" AAA 1
+alice "Sold 1 AAA" 21 "$main_id" AAA 1
+ok "Record daily prices, read-only history and trading at the newest close"
+
+alice "AAA closes, 2021-04-06 to 2021-04-12 (5 trading days)" 24 AAA week
+alice "AAA closes, 2021-03-15 to 2021-04-12 (21 trading days)" 24 AAA month
+alice "No price data" 24 AAA decade
+alice "No price data" 24 ZZZ year
+alice "Predicted BBB closes" 25 BBB 5
+expect_sql 5 "SELECT count(*) FROM predict_prices('BBB', 5)"
+expect_sql 0 "SELECT count(*) FROM predict_prices('BBB', 5) WHERE extract(isodow FROM trade_date) > 5"
+alice "Not enough price data" 25 NEWCO 5
+alice "Days must be between" 25 BBB 0
+ok "Price history periods and prediction"
+
+# First call computes, second hits the cache.
+alice "Cache: 0/3 stock stats and 0/3 pair stats were already cached." 26 "$main_id" 2021-03-01 2021-04-09
+alice "Cache: 3/3 stock stats and 3/3 pair stats were already cached." 26 "$main_id" 2021-03-01 2021-04-09
+expect_sql 3 "SELECT count(*) FROM StockStatsCache WHERE start_date='2021-03-01' AND end_date='2021-04-09'"
+expect_sql 3 "SELECT count(*) FROM PairStatsCache WHERE start_date='2021-03-01' AND end_date='2021-04-09'"
+alice "Invalid date range." 26 "$main_id" 2021-04-09 2021-03-01
+alice "Invalid date range." 26 "$main_id" nope ""
+bob "Portfolio not found" 26 "$main_id" "" ""
+expect_sql t "SELECT bool_and(correlation = 1) FROM get_pair_stats('{AAA,BBB,CCC}', '2021-03-01', '2021-04-09') WHERE symbol_a = symbol_b"
+expect_sql t "SELECT abs(p.covariance - (SELECT var_samp(ret) FROM daily_returns('{AAA}', '2021-03-01', '2021-04-09'))) < 1e-15
+              FROM get_pair_stats('{AAA,BBB}', '2021-03-01', '2021-04-09') p WHERE p.symbol_a = 'AAA' AND p.symbol_b = 'AAA'"
+# New price inside the interval invalidates the cache.
+alice "Price recorded." 23 BBB 2021-04-03 "" "" "" 77 ""
+expect_sql 0 "SELECT count(*) FROM StockStatsCache WHERE start_date='2021-03-01' AND end_date='2021-04-09'"
+alice "Cache: 0/3 stock stats" 26 "$main_id" 2021-03-01 2021-04-09
+ok "Portfolio stats, cache hits, validation and invalidation"
+
+sql -c "INSERT INTO ListItems (list_id, symbol, shares) VALUES ($list_id, 'AAA', 10), ($list_id, 'CCC', 5)"
+alice "Cache: 2/2 stock stats and 1/1 pair stats were already cached." 27 "$list_id" 2021-03-01 2021-04-09
+expect_cli "List not found or not accessible to you." 2 charlie test-password 27 "$list_id" "" ""
+ok "Stock list stats reuse portfolio cache entries"
+
+sql -c "UPDATE Friendships SET status='ACCEPTED' WHERE LEAST(requester,requestee)='alice' AND GREATEST(requester,requestee)='bob'"
+alice "List shared." 11 "$list_id" bob
+charlie() { local expected="$1"; shift; expect_cli "$expected" 2 charlie test-password "$@"; }
+charlie "List not found or not accessible to you." 28 "$list_id" "nice list"
+bob "Review must be 1 to 4000 characters." 28 "$list_id" "   "
+bob "Review posted." 28 "$list_id" "solid picks"
+bob "Review updated." 28 "$list_id" "solid picks, updated"
+alice "Review posted." 28 "$list_id" "my own notes"
+expect_sql 2 "SELECT count(*) FROM Reviews WHERE list_id=$list_id"
+bob "- bob (" 30 "$list_id"
+expect_sql "bob" "SELECT string_agg(username, ',') FROM get_visible_reviews($list_id, 'bob')"
+expect_sql "alice,bob" "SELECT string_agg(username, ',' ORDER BY username) FROM get_visible_reviews($list_id, 'alice')"
+charlie "List not found or not accessible to you." 30 "$list_id"
+alice "Visibility updated." 10 "$list_id" y
+charlie "Review posted." 28 "$list_id" "public now"
+expect_sql "alice,bob,charlie" "SELECT string_agg(username, ',' ORDER BY username) FROM get_visible_reviews($list_id, 'charlie')"
+charlie "No such review" 29 "$list_id" bob
+bob "Review deleted." 29 "$list_id" ""
+alice "Review deleted." 29 "$list_id" charlie
+expect_sql "alice" "SELECT string_agg(username, ',') FROM Reviews WHERE list_id=$list_id"
+alice "Visibility updated." 10 "$list_id" n
+bob "No reviews visible to you." 30 "$list_id"
+ok "Review create, edit, visibility, author and creator delete"

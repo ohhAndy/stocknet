@@ -28,6 +28,26 @@ void print_menu(const stocknet::ui::Session& login) {
               << "12) Unshare list\n"
               << "13) List accessible lists\n"
               << "\n"
+              << "14) Create portfolio\n"
+              << "15) List portfolios\n"
+              << "16) View portfolio holdings\n"
+              << "17) Deposit cash\n"
+              << "18) Withdraw cash\n"
+              << "19) Transfer cash between portfolios\n"
+              << "20) Buy stock\n"
+              << "21) Sell stock\n"
+              << "22) Portfolio transaction history\n"
+              << "\n"
+              << "23) Record daily stock price\n"
+              << "24) Stock price history\n"
+              << "25) Predict stock prices\n"
+              << "26) Portfolio statistics\n"
+              << "27) Stock list statistics\n"
+              << "\n"
+              << "28) Write or edit review\n"
+              << "29) Delete review\n"
+              << "30) View reviews\n"
+              << "\n"
               << "0) Quit\n"
               << "> " << std::flush;
 }
@@ -77,6 +97,40 @@ int main() {
                 stocknet::ui::lists::unshare_list(database, login, std::cin, std::cout);
             } else if (choice == "13") {
                 stocknet::ui::lists::show_accessible_lists(database, login, std::cout);
+            } else if (choice == "14") {
+                stocknet::ui::portfolio::create_portfolio(database, login, std::cin, std::cout);
+            } else if (choice == "15") {
+                stocknet::ui::portfolio::show_portfolios(database, login, std::cout);
+            } else if (choice == "16") {
+                stocknet::ui::portfolio::show_holdings(database, login, std::cin, std::cout);
+            } else if (choice == "17") {
+                stocknet::ui::portfolio::deposit(database, login, std::cin, std::cout);
+            } else if (choice == "18") {
+                stocknet::ui::portfolio::withdraw(database, login, std::cin, std::cout);
+            } else if (choice == "19") {
+                stocknet::ui::portfolio::transfer(database, login, std::cin, std::cout);
+            } else if (choice == "20") {
+                stocknet::ui::portfolio::buy(database, login, std::cin, std::cout);
+            } else if (choice == "21") {
+                stocknet::ui::portfolio::sell(database, login, std::cin, std::cout);
+            } else if (choice == "22") {
+                stocknet::ui::portfolio::show_history(database, login, std::cin, std::cout);
+            } else if (choice == "23") {
+                stocknet::ui::stocks::record_price(database, login, std::cin, std::cout);
+            } else if (choice == "24") {
+                stocknet::ui::stocks::show_history(database, login, std::cin, std::cout);
+            } else if (choice == "25") {
+                stocknet::ui::stocks::predict(database, login, std::cin, std::cout);
+            } else if (choice == "26") {
+                stocknet::ui::stocks::portfolio_stats(database, login, std::cin, std::cout);
+            } else if (choice == "27") {
+                stocknet::ui::stocks::list_stats(database, login, std::cin, std::cout);
+            } else if (choice == "28") {
+                stocknet::ui::reviews::write_review(database, login, std::cin, std::cout);
+            } else if (choice == "29") {
+                stocknet::ui::reviews::delete_review(database, login, std::cin, std::cout);
+            } else if (choice == "30") {
+                stocknet::ui::reviews::show_reviews(database, login, std::cin, std::cout);
             } else {
                 std::cout << "Unknown option: " << choice << '\n';
             }

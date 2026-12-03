@@ -58,3 +58,70 @@ These rules need cross-table checks, which a CHECK can't do. Put them in the C++
 
 - **5-minute rule direction:** after A's request to B is rejected, can B send a request to A right away? The spec only restricts the re-sender. The schema supports either reading.
 - **Beta benchmark:** the plan is the equal-weighted average daily return of all symbols. Say so in the report.
+
+## Portfolios, market data, stats and reviews
+
+Code: `src/portfolio.cpp`, `src/stocks.cpp`, `src/reviews.cpp` (UI) and
+`src/db_portfolio.cpp`, `src/db_stocks.cpp`, `src/db_reviews.cpp` (DB layer,
+declared in `db.hpp`). Menu options 14–30.
+
+### Design decisions (worth stating in the report)
+
+| Area | Decision |
+|------|----------|
+| Trade price | Buys and sells execute at the symbol's **latest close** in DailyPrices (historical or user-entered). Cost/proceeds = `round(quantity * close, 2)`. |
+| Concurrency | Every cash/trade operation locks the portfolio row (`FOR UPDATE`) before checking cash or shares. Transfers lock both rows in id order to avoid deadlocks. |
+| Transfers | Both portfolios must belong to the logged-in user. History shows `TRANSFER_OUT` on the source and `TRANSFER_IN` on the destination. |
+| Amounts | Positive, at most 2 decimals, validated in C++ before reaching SQL. |
+| Valuation | Market value = shares × latest close, in a single query (LATERAL latest-close probe per holding, no N+1). |
+| New daily data | Any symbol may be recorded; a new symbol gets a Stocks row. Re-entering a user-entered date updates it; a historical date is rejected as read-only. |
+| History periods | week/month/quarter/year/5years are measured back from the **symbol's last trading day**, not today (the data ends in 2018). |
+| Prediction | Least-squares line of close vs. calendar day over the last year of the symbol's data, projected over the next N weekdays, floored at 0.01. This is the "simple technique" for the report. |
+| Beta | Answers the open question below: benchmark = equal-weighted average daily return of all symbols that traded that day. Returns are simple daily returns computed inside the chosen window. |
+| CoV | `stddev_samp(close) / avg(close)` over the window (sample estimators throughout). |
+| Matrix | Covariance and correlation of daily returns, using only dates where both stocks have a return. Diagonal = variance and 1. |
+| Stats range | Blank start/end default to the earliest/latest date in DailyPrices, so default requests share cache keys. |
+| Cache | `get_stock_stats` / `get_pair_stats` (functions.sql) read the cache first and compute only missing symbols/pairs in one set-based statement. The market series is built only on a miss. Symbols with no data are cached as NULL. A pair cached for a portfolio is reused by any list with the same two stocks (tested). The diagonal is computed each call, because `PairStatsCache` requires `symbol_a < symbol_b`; it is cheap. |
+| Review visibility | `get_visible_reviews`: the viewer must be able to access the list. Public list: all reviews. Otherwise the creator sees all, and others see only their own. |
+| Review edit/delete | One review per (list, user); writing again edits it (`updated_at` bumped). The reviewer or the list creator can delete. |
+
+### Performance work
+
+- `daily_prices_symbol_date_close` on `DailyPrices (symbol, trade_date) INCLUDE (close)`.
+  Market returns, per-stock returns, latest close and price history become
+  index-only scans. The index order feeds `lag()` with no sort. On 652k
+  rows (500 symbols × 5 years), market returns run with 0 heap fetches.
+- `cash_movement_by_destination` (partial) serves incoming transfers in
+  history and the FK cascade.
+- Measured on that dataset: cold stats for 10 stocks over 5 years take
+  about 350 ms (mostly the market series). Cached: 0.2 ms. 45 pairs cold:
+  about 35 ms.
+- `load.sql` inserts sorted by `(symbol, trade_date)` with larger
+  `work_mem`, then runs `VACUUM (ANALYZE)` so the visibility map is set for
+  index-only scans. `reset_db.sh` now runs `functions.sql` and `indexes.sql`
+  **after** the load, so those indexes are built once in bulk. Full reset of
+  652k rows takes about 5 s.
+
+### Needs a team decision
+
+1. **List contents have no owner.** Neither split covers adding or removing
+   stocks in a list (ListItems), deleting a list, or viewing a list's stocks.
+   The spec needs all three, and list stats need ListItems. They fit naturally
+   in `lists.cpp`. The tests insert ListItems via SQL for now.
+2. **`db::list_reviews_for_list` ignores visibility.** It returns every
+   review on a list. The UI uses `db::list_visible_reviews` instead. Suggest
+   removing the old one from `db.hpp` so nobody calls it by mistake.
+3. **Can a creator review their own list?** Currently yes, because
+   `can_user_review_list` equals access. Change that function if the answer
+   is no.
+4. **Reviews after access is revoked.** If a list is unshared or made
+   private, existing reviews stay. The reviewer can no longer see theirs; the
+   creator still sees all and can delete them.
+5. **libpqxx version.** All code uses `exec_params`, which is deprecated in
+   libpqxx 7.x and 8 (it compiles with warnings). It still works, but once we
+   confirm the lab machine's version we could move to
+   `exec(query, pqxx::params{...})`.
+6. **Possible next optimisation.** The market return series is rebuilt on
+   every cache miss. A table of market daily returns, maintained by the same
+   DailyPrices trigger, would make a cold miss cost about as much as a cached
+   read. It isn't needed at current sizes.

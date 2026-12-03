@@ -13,6 +13,7 @@ sql/functions.sql   stats functions and the unified price view
 sql/indexes.sql     extra indexes
 src/                application code
 scripts/reset_db.sh rebuilds the database from scratch
+scripts/test_current.sh end-to-end tests on a throwaway server (PG_HOME=... to pick one)
 docs/               design notes (DESIGN_CHANGES.md)
 report/             write-up
 ```
@@ -60,7 +61,9 @@ export PGUSER=$USER
 ## Resetting the database
 
 `scripts/reset_db.sh` drops and recreates `$PGDATABASE`, runs
-`sql/schema.sql`, and then runs `sql/load.sql` on the historical price CSV:
+`sql/schema.sql`, runs `sql/load.sql` on the historical price CSV, and then
+loads `sql/functions.sql` and `sql/indexes.sql` (after the data, so the extra
+indexes are built in one pass):
 
 ```sh
 scripts/reset_db.sh /data/SP500History.csv

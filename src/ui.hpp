@@ -42,4 +42,30 @@ void unshare_list(pqxx::connection& conn, const Session& session, std::istream& 
 void show_accessible_lists(pqxx::connection& conn, const Session& session, std::ostream& out);
 }
 
+namespace portfolio {
+void create_portfolio(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void show_portfolios(pqxx::connection& conn, const Session& session, std::ostream& out);
+void show_holdings(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void deposit(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void withdraw(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void transfer(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void buy(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void sell(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void show_history(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+}
+
+namespace stocks {
+void record_price(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void show_history(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void predict(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void portfolio_stats(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void list_stats(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+}
+
+namespace reviews {
+void write_review(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void delete_review(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void show_reviews(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+}
+
 }

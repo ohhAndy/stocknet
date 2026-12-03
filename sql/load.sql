@@ -5,6 +5,10 @@
 
 BEGIN;
 
+SET LOCAL work_mem = '256MB';
+SET LOCAL maintenance_work_mem = '512MB';
+SET LOCAL synchronous_commit = off;
+
 CREATE TEMP TABLE staging (
     ts      DATE,
     open    NUMERIC,
@@ -25,7 +29,8 @@ ON CONFLICT DO NOTHING;
 INSERT INTO DailyPrices (symbol, trade_date, open, high, low, close, volume, is_historical)
 SELECT symbol, ts, open, high, low, close, volume, TRUE
 FROM staging
-WHERE symbol IS NOT NULL AND ts IS NOT NULL AND close IS NOT NULL;
+WHERE symbol IS NOT NULL AND ts IS NOT NULL AND close IS NOT NULL
+ORDER BY symbol, ts;
 
 -- Rows skipped because of missing values (should be 0; check if not).
 SELECT count(*) AS skipped_rows
@@ -34,5 +39,5 @@ WHERE symbol IS NULL OR ts IS NULL OR close IS NULL;
 
 COMMIT;
 
-ANALYZE Stocks;
-ANALYZE DailyPrices;
+VACUUM (ANALYZE) Stocks;
+VACUUM (ANALYZE) DailyPrices;

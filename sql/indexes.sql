@@ -19,3 +19,12 @@ CREATE INDEX IF NOT EXISTS reviews_by_list_updated
 
 CREATE INDEX IF NOT EXISTS reviews_by_user_updated
 	ON Reviews (username, updated_at DESC);
+
+-- Index-only scans for per-symbol price reads and stats.
+CREATE INDEX IF NOT EXISTS daily_prices_symbol_date_close
+	ON DailyPrices (symbol, trade_date) INCLUDE (close);
+
+-- Incoming transfers in transaction history.
+CREATE INDEX IF NOT EXISTS cash_movement_by_destination
+	ON CashMovement (destination_portfolio_id)
+	WHERE destination_portfolio_id IS NOT NULL;
