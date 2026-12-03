@@ -15,6 +15,7 @@ src/main.cpp        menu loop
 src/ui/             UI layer: prompts and output, one file per feature
 src/db/             DB layer: SQL via libpqxx, one file per feature (sql.hpp runs every query)
 scripts/reset_db.sh rebuilds the database from scratch
+scripts/seed_demo.sh fills a fresh database with demo users, portfolios, lists and reviews
 scripts/test_current.sh end-to-end tests on a throwaway server (PG_HOME=... to pick one)
 docs/               design notes (DESIGN_CHANGES.md)
 report/             write-up
@@ -91,6 +92,20 @@ superuser or the `pg_read_server_files` role. CSV files are not committed (see
 `.gitignore`).
 
 The script refuses to drop `postgres`, `template0` or `template1`.
+
+## Demo data
+
+```sh
+scripts/reset_db.sh /data/SP500History.csv && scripts/seed_demo.sh
+```
+
+`seed_demo.sh` drives `bin/stocknet` with scripted input (so it goes through
+the same code as a user would) and creates the users alice, bob, carol and dave,
+all with the password `demo`. It also creates friendships in every state, portfolios with trades
+and a transfer, private, shared and public stock lists, and reviews. At the end
+it prints the IDs it created. It only works on a freshly reset database. Bob's
+rejection of dave is seeded too, so for 5 minutes after seeding dave can show
+the friend-request cooldown.
 
 ## Branch workflow
 
