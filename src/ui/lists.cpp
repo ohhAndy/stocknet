@@ -8,12 +8,37 @@
 
 namespace stocknet::ui::lists {
 
+namespace {
+
+std::optional<int> prompt_list_id(const std::string& message, std::istream& input, std::ostream& screen) {
+	const auto number = input::parse_int(input::trim(prompt_line(message, input, screen)));
+	if (!number) screen << "Invalid list ID.\n";
+	return number;
+}
+
+const char* describe(db::ListEditStatus status) {
+	switch (status) {
+	case db::ListEditStatus::Ok: return "Done.";
+	case db::ListEditStatus::NotFound: return "List not found or not owned by you.";
+	case db::ListEditStatus::UnknownSymbol: return "Unknown symbol.";
+	case db::ListEditStatus::InvalidAmount: return "Shares must be a positive whole number.";
+	case db::ListEditStatus::NotInList: return "That stock is not in the list.";
+	case db::ListEditStatus::InsufficientShares: return "The list has fewer shares than that.";
+	}
+	return "Failed.";
+}
+
+} // namespace
+
 void create_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const std::string title = prompt_line("List name: ", input, screen);
-	const std::string answer = prompt_line("Public? (y/n): ", input, screen);
-	const bool public_list = (answer == "y" || answer == "Y" || answer == "yes" || answer == "YES");
+	const std::string title = input::trim(prompt_line("List name: ", input, screen));
+	if (title.empty()) {
+		screen << "List name is required.\n";
+		return;
+	}
+	const bool public_list = input::parse_yes(prompt_line("Public? (y/n): ", input, screen));
 
 	const auto new_number = db::create_stock_list(database, *login.username, title, public_list);
 	if (!new_number.has_value()) {
@@ -27,36 +52,22 @@ void create_list(pqxx::connection& database, const Session& login, std::istream&
 void set_visibility(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const std::string number_text = prompt_line("List ID: ", input, screen);
-	const std::string answer = prompt_line("Public? (y/n): ", input, screen);
-	int list_number = 0;
-	try {
-		list_number = std::stoi(number_text);
-	} catch (...) {
-		screen << "Invalid list ID.\n";
-		return;
-	}
-	const bool public_list = (answer == "y" || answer == "Y" || answer == "yes" || answer == "YES");
+	const auto number = prompt_list_id("List ID: ", input, screen);
+	if (!number) return;
+	const bool public_list = input::parse_yes(prompt_line("Public? (y/n): ", input, screen));
 
-	const bool worked = db::set_list_visibility(database, list_number, *login.username, public_list);
+	const bool worked = db::set_list_visibility(database, *number, *login.username, public_list);
 	screen << (worked ? "Visibility updated.\n" : "List not found or not owned by you.\n");
 }
 
 void share_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const std::string number_text = prompt_line("List ID to share: ", input, screen);
-	const std::string person = prompt_line("Share with username: ", input, screen);
+	const auto number = prompt_list_id("List ID to share: ", input, screen);
+	if (!number) return;
+	const std::string person = input::trim(prompt_line("Share with username: ", input, screen));
 
-	int list_number = 0;
-	try {
-		list_number = std::stoi(number_text);
-	} catch (...) {
-		screen << "Invalid list ID.\n";
-		return;
-	}
-
-	const bool worked = db::share_list_with_user(database, list_number, *login.username, person);
+	const bool worked = db::share_list_with_user(database, *number, *login.username, person);
 	screen << (worked ? "List shared.\n"
 			   : "Share failed (owner mismatch, not friends, or user/list not found).\n");
 }
@@ -64,18 +75,11 @@ void share_list(pqxx::connection& database, const Session& login, std::istream& 
 void unshare_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const std::string number_text = prompt_line("List ID to unshare: ", input, screen);
-	const std::string person = prompt_line("Unshare with username: ", input, screen);
+	const auto number = prompt_list_id("List ID to unshare: ", input, screen);
+	if (!number) return;
+	const std::string person = input::trim(prompt_line("Unshare with username: ", input, screen));
 
-	int list_number = 0;
-	try {
-		list_number = std::stoi(number_text);
-	} catch (...) {
-		screen << "Invalid list ID.\n";
-		return;
-	}
-
-	const bool worked = db::unshare_list_with_user(database, list_number, *login.username, person);
+	const bool worked = db::unshare_list_with_user(database, *number, *login.username, person);
 	screen << (worked ? "Unshared.\n" : "No matching share found or list not owned by you.\n");
 }
 
@@ -104,32 +108,10 @@ void show_accessible_lists(pqxx::connection& database, const Session& login, std
 	}
 }
 
-namespace {
-
-std::optional<int> prompt_list_id(std::istream& input, std::ostream& screen) {
-	const auto number = input::parse_int(input::trim(prompt_line("List ID: ", input, screen)));
-	if (!number) screen << "Invalid list ID.\n";
-	return number;
-}
-
-const char* describe(db::ListEditStatus status) {
-	switch (status) {
-	case db::ListEditStatus::Ok: return "Done.";
-	case db::ListEditStatus::NotFound: return "List not found or not owned by you.";
-	case db::ListEditStatus::UnknownSymbol: return "Unknown symbol.";
-	case db::ListEditStatus::InvalidAmount: return "Shares must be a positive whole number.";
-	case db::ListEditStatus::NotInList: return "That stock is not in the list.";
-	case db::ListEditStatus::InsufficientShares: return "The list has fewer shares than that.";
-	}
-	return "Failed.";
-}
-
-} // namespace
-
 void add_stock(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const auto number = prompt_list_id(input, screen);
+	const auto number = prompt_list_id("List ID: ", input, screen);
 	if (!number) return;
 	const std::string symbol = input::normalize_symbol(prompt_line("Symbol: ", input, screen));
 	const auto shares = input::parse_positive_int(input::trim(prompt_line("Shares: ", input, screen)));
@@ -145,7 +127,7 @@ void add_stock(pqxx::connection& database, const Session& login, std::istream& i
 void remove_stock(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const auto number = prompt_list_id(input, screen);
+	const auto number = prompt_list_id("List ID: ", input, screen);
 	if (!number) return;
 	const std::string symbol = input::normalize_symbol(prompt_line("Symbol: ", input, screen));
 	const std::string shares_text = input::trim(prompt_line("Shares to remove (blank = all): ", input, screen));
@@ -165,7 +147,7 @@ void remove_stock(pqxx::connection& database, const Session& login, std::istream
 void show_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const auto number = prompt_list_id(input, screen);
+	const auto number = prompt_list_id("List ID: ", input, screen);
 	if (!number) return;
 	const auto items = db::list_items(database, *login.username, *number);
 	if (!items) {
@@ -190,11 +172,9 @@ void show_list(pqxx::connection& database, const Session& login, std::istream& i
 void delete_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const auto number = prompt_list_id(input, screen);
+	const auto number = prompt_list_id("List ID: ", input, screen);
 	if (!number) return;
-	const std::string answer = input::trim(
-		prompt_line("Delete this list with its stocks, shares and reviews? (y/n): ", input, screen));
-	if (answer != "y" && answer != "Y" && answer != "yes" && answer != "YES") {
+	if (!input::parse_yes(prompt_line("Delete this list with its stocks, shares and reviews? (y/n): ", input, screen))) {
 		screen << "Not deleted.\n";
 		return;
 	}

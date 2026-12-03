@@ -37,4 +37,12 @@ inline std::string normalize_symbol(const std::string& text) {
     return symbol;
 }
 
+// "y" or "yes" in any case, ignoring surrounding whitespace.
+inline bool parse_yes(const std::string& text) {
+    std::string answer = trim(text);
+    std::transform(answer.begin(), answer.end(), answer.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return answer == "y" || answer == "yes";
+}
+
 } // namespace stocknet::ui::input

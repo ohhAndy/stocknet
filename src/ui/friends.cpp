@@ -3,13 +3,14 @@
 #include <iostream>
 
 #include "db/db.hpp"
+#include "ui/input.hpp"
 
 namespace stocknet::ui::friends {
 
 void send_request(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const std::string friend_name = prompt_line("Send request to username: ", input, screen);
+	const std::string friend_name = input::trim(prompt_line("Send request to username: ", input, screen));
 	if (friend_name.empty()) {
 		screen << "Username is required.\n";
 		return;
@@ -23,9 +24,8 @@ void send_request(pqxx::connection& database, const Session& login, std::istream
 void respond_request(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const std::string sender = prompt_line("Respond to requester username: ", input, screen);
-	const std::string answer = prompt_line("Accept? (y/n): ", input, screen);
-	const bool said_yes = (answer == "y" || answer == "Y" || answer == "yes" || answer == "YES");
+	const std::string sender = input::trim(prompt_line("Respond to requester username: ", input, screen));
+	const bool said_yes = input::parse_yes(prompt_line("Accept? (y/n): ", input, screen));
 
 	const bool worked = db::respond_friend_request(database, *login.username, sender, said_yes);
 	screen << (worked ? (said_yes ? "Request accepted.\n" : "Request rejected.\n")
@@ -35,7 +35,7 @@ void respond_request(pqxx::connection& database, const Session& login, std::istr
 void remove_friend(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
 	if (!require_login(login, screen)) return;
 
-	const std::string friend_name = prompt_line("Remove friend username: ", input, screen);
+	const std::string friend_name = input::trim(prompt_line("Remove friend username: ", input, screen));
 	const bool worked = db::remove_friendship(database, *login.username, friend_name);
 	screen << (worked ? "Friend removed.\n" : "No accepted friendship found.\n");
 }

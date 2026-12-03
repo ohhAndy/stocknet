@@ -3,6 +3,7 @@
 #include <iostream>
 
 #include "db/db.hpp"
+#include "ui/input.hpp"
 
 namespace stocknet::ui {
 
@@ -22,7 +23,8 @@ std::string prompt_line(const std::string& message, std::istream& input, std::os
 namespace auth {
 
 void register_user(pqxx::connection& database, Session& login, std::istream& input, std::ostream& screen) {
-	const std::string user = prompt_line("New username: ", input, screen);
+	// Usernames are trimmed; passwords are used exactly as typed.
+	const std::string user = input::trim(prompt_line("New username: ", input, screen));
 	const std::string pass_text = prompt_line("New password: ", input, screen);
 
 	if (user.empty() || pass_text.empty()) {
@@ -40,7 +42,7 @@ void register_user(pqxx::connection& database, Session& login, std::istream& inp
 }
 
 void login_user(pqxx::connection& database, Session& login, std::istream& input, std::ostream& screen) {
-	const std::string user = prompt_line("Username: ", input, screen);
+	const std::string user = input::trim(prompt_line("Username: ", input, screen));
 	const std::string pass_text = prompt_line("Password: ", input, screen);
 
 	if (!db::authenticate_user(database, user, pass_text)) {

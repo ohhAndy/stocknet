@@ -109,6 +109,7 @@ expect_cli "Registered and logged in as charlie." 1 charlie test-password
 expect_cli "Registration failed." 1 alice test-password
 expect_cli "Login failed." 2 alice wrong-password
 expect_cli "Logged in as alice." 2 alice test-password
+expect_cli "Logged in as alice." 2 "  alice " test-password
 alice "Logged out from alice." 3
 alice "You must log in first." 3 13
 ok "Registration, duplicate account, login, logout, and login guard"
@@ -127,8 +128,8 @@ alice "$send_failed" 4 bob
 bob "Friend request sent." 4 alice
 alice "Request rejected." 5 bob n
 bob "$send_failed" 4 alice
-alice "Friend request sent." 4 bob
-bob "Request accepted." 5 alice y
+alice "Friend request sent." 4 " bob "
+bob "Request accepted." 5 " alice " Yes
 bob "No incoming requests." 8
 alice "- bob (" 7
 bob "- alice (" 7
@@ -140,6 +141,10 @@ alice "Created list #" 9 Watchlist n
 list_id="$(sql -c "SELECT list_id FROM StockLists WHERE creator_username='alice' AND name='Watchlist'")"
 list_label="#$list_id alice/Watchlist"
 alice "Could not create list" 9 Watchlist n
+alice "Could not create list" 9 " Watchlist " n
+alice "List name is required." 9 "   " n
+alice "Invalid list ID." 11 "${list_id}abc"
+alice "Invalid list ID." 12 ""
 alice "$list_label [your-private]" 13
 bob "No accessible lists." 13
 expect_sql f "SELECT can_user_access_list($list_id, 'bob')"
@@ -148,7 +153,7 @@ expect_sql "" "SELECT list_id FROM get_accessible_lists('charlie')"
 alice "Share failed" 11 "$list_id" charlie
 bob "Share failed" 11 "$list_id" alice
 bob "List not found or not owned by you." 10 "$list_id" y
-alice "List shared." 11 "$list_id" bob
+alice "List shared." 11 "$list_id" " bob "
 alice "Share failed" 11 "$list_id" bob
 bob "$list_label [shared]" 13
 expect_sql "$list_id|t" "SELECT list_id, is_shared_with_me FROM get_accessible_lists('bob')"
