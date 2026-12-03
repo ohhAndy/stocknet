@@ -17,7 +17,7 @@ src/db/             DB layer: SQL via libpqxx, one file per feature (sql.hpp run
 scripts/reset_db.sh rebuilds the database from scratch
 scripts/seed_demo.sh fills a fresh database with demo users, portfolios, lists and reviews
 scripts/test_current.sh end-to-end tests on a throwaway server (PG_HOME=... to pick one)
-docs/               design notes (DESIGN_CHANGES.md)
+docs/               design notes (DESIGN_CHANGES.md), SQL behind each menu option (SQL_REFERENCE.md)
 report/             write-up
 ```
 
@@ -73,6 +73,8 @@ line, followed by the values bound to `$1, $2, ...` and the number of rows
 returned or changed (or the error, if the query fails). Values are always
 sent as parameters, never pasted into the SQL text. To keep a copy, add
 `2> sql.log`. With the variable unset, nothing extra is printed.
+[`docs/SQL_REFERENCE.md`](docs/SQL_REFERENCE.md) has the same SQL for every
+menu option, matched to the spec, with the SQL functions it calls.
 
 ## Resetting the database
 
