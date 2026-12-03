@@ -1,59 +1,89 @@
 #include <exception>
 #include <iostream>
 #include <string>
+#include <string_view>
 
 #include "db/db.hpp"
 #include "ui/ui.hpp"
 
 namespace {
 
-void print_menu(const stocknet::ui::Session& login) {
+namespace ui = stocknet::ui;
+using Db = pqxx::connection;
+using Session = ui::Session;
+
+// One menu entry: what the user types, what the menu shows, and what runs.
+// Each action is a lambda with no captures, so it converts to a plain
+// function pointer.
+struct MenuItem {
+    std::string_view key;
+    std::string_view label;
+    void (*action)(Db&, Session&);
+};
+
+// The menu, in display order. An entry with an empty key prints a blank line
+// between groups. List-contents options are numbered 31-34 so the existing
+// numbers stay the same, but they are shown with the other list options.
+const MenuItem kMenu[] = {
+    {"1", "Register", [](Db& db, Session& s) { ui::auth::register_user(db, s, std::cin, std::cout); }},
+    {"2", "Login", [](Db& db, Session& s) { ui::auth::login_user(db, s, std::cin, std::cout); }},
+    {"3", "Logout", [](Db&, Session& s) { ui::auth::logout_user(s, std::cout); }},
+    {},
+    {"4", "Send friend request", [](Db& db, Session& s) { ui::friends::send_request(db, s, std::cin, std::cout); }},
+    {"5", "Respond to request", [](Db& db, Session& s) { ui::friends::respond_request(db, s, std::cin, std::cout); }},
+    {"6", "Remove friend", [](Db& db, Session& s) { ui::friends::remove_friend(db, s, std::cin, std::cout); }},
+    {"7", "List friends", [](Db& db, Session& s) { ui::friends::show_friends(db, s, std::cout); }},
+    {"8", "List incoming requests", [](Db& db, Session& s) { ui::friends::show_incoming(db, s, std::cout); }},
+    {},
+    {"9", "Create stock list", [](Db& db, Session& s) { ui::lists::create_list(db, s, std::cin, std::cout); }},
+    {"10", "Set list visibility", [](Db& db, Session& s) { ui::lists::set_visibility(db, s, std::cin, std::cout); }},
+    {"11", "Share list", [](Db& db, Session& s) { ui::lists::share_list(db, s, std::cin, std::cout); }},
+    {"12", "Unshare list", [](Db& db, Session& s) { ui::lists::unshare_list(db, s, std::cin, std::cout); }},
+    {"13", "List accessible lists", [](Db& db, Session& s) { ui::lists::show_accessible_lists(db, s, std::cout); }},
+    {"31", "Add stock to list", [](Db& db, Session& s) { ui::lists::add_stock(db, s, std::cin, std::cout); }},
+    {"32", "Remove stock from list", [](Db& db, Session& s) { ui::lists::remove_stock(db, s, std::cin, std::cout); }},
+    {"33", "View list contents", [](Db& db, Session& s) { ui::lists::show_list(db, s, std::cin, std::cout); }},
+    {"34", "Delete list", [](Db& db, Session& s) { ui::lists::delete_list(db, s, std::cin, std::cout); }},
+    {},
+    {"14", "Create portfolio", [](Db& db, Session& s) { ui::portfolio::create_portfolio(db, s, std::cin, std::cout); }},
+    {"15", "List portfolios", [](Db& db, Session& s) { ui::portfolio::show_portfolios(db, s, std::cout); }},
+    {"16", "View portfolio holdings", [](Db& db, Session& s) { ui::portfolio::show_holdings(db, s, std::cin, std::cout); }},
+    {"17", "Deposit cash", [](Db& db, Session& s) { ui::portfolio::deposit(db, s, std::cin, std::cout); }},
+    {"18", "Withdraw cash", [](Db& db, Session& s) { ui::portfolio::withdraw(db, s, std::cin, std::cout); }},
+    {"19", "Transfer cash between portfolios", [](Db& db, Session& s) { ui::portfolio::transfer(db, s, std::cin, std::cout); }},
+    {"20", "Buy stock", [](Db& db, Session& s) { ui::portfolio::buy(db, s, std::cin, std::cout); }},
+    {"21", "Sell stock", [](Db& db, Session& s) { ui::portfolio::sell(db, s, std::cin, std::cout); }},
+    {"22", "Portfolio transaction history", [](Db& db, Session& s) { ui::portfolio::show_history(db, s, std::cin, std::cout); }},
+    {},
+    {"23", "Record daily stock price", [](Db& db, Session& s) { ui::stocks::record_price(db, s, std::cin, std::cout); }},
+    {"24", "Stock price history", [](Db& db, Session& s) { ui::stocks::show_history(db, s, std::cin, std::cout); }},
+    {"25", "Predict stock prices", [](Db& db, Session& s) { ui::stocks::predict(db, s, std::cin, std::cout); }},
+    {"26", "Portfolio statistics", [](Db& db, Session& s) { ui::stocks::portfolio_stats(db, s, std::cin, std::cout); }},
+    {"27", "Stock list statistics", [](Db& db, Session& s) { ui::stocks::list_stats(db, s, std::cin, std::cout); }},
+    {},
+    {"28", "Write or edit review", [](Db& db, Session& s) { ui::reviews::write_review(db, s, std::cin, std::cout); }},
+    {"29", "Delete review", [](Db& db, Session& s) { ui::reviews::delete_review(db, s, std::cin, std::cout); }},
+    {"30", "View reviews", [](Db& db, Session& s) { ui::reviews::show_reviews(db, s, std::cin, std::cout); }},
+};
+
+void print_menu(const Session& login) {
     std::cout << "\n=== stocknet ===\n"
-              << "Session: "
-              << (login.logged_in() ? *login.username : std::string{"(logged out)"})
-              << "\n"
-              << "1) Register\n"
-              << "2) Login\n"
-              << "3) Logout\n"
-              << "\n"
-              << "4) Send friend request\n"
-              << "5) Respond to request\n"
-              << "6) Remove friend\n"
-              << "7) List friends\n"
-              << "8) List incoming requests\n"
-              << "\n"
-              << "9) Create stock list\n"
-              << "10) Set list visibility\n"
-              << "11) Share list\n"
-              << "12) Unshare list\n"
-              << "13) List accessible lists\n"
-              << "31) Add stock to list\n"
-              << "32) Remove stock from list\n"
-              << "33) View list contents\n"
-              << "34) Delete list\n"
-              << "\n"
-              << "14) Create portfolio\n"
-              << "15) List portfolios\n"
-              << "16) View portfolio holdings\n"
-              << "17) Deposit cash\n"
-              << "18) Withdraw cash\n"
-              << "19) Transfer cash between portfolios\n"
-              << "20) Buy stock\n"
-              << "21) Sell stock\n"
-              << "22) Portfolio transaction history\n"
-              << "\n"
-              << "23) Record daily stock price\n"
-              << "24) Stock price history\n"
-              << "25) Predict stock prices\n"
-              << "26) Portfolio statistics\n"
-              << "27) Stock list statistics\n"
-              << "\n"
-              << "28) Write or edit review\n"
-              << "29) Delete review\n"
-              << "30) View reviews\n"
-              << "\n"
-              << "0) Quit\n"
-              << "> " << std::flush;
+              << "Session: " << (login.logged_in() ? *login.username : std::string{"(logged out)"}) << '\n';
+    for (const auto& item : kMenu) {
+        if (item.key.empty()) {
+            std::cout << '\n';
+        } else {
+            std::cout << item.key << ") " << item.label << '\n';
+        }
+    }
+    std::cout << "\n0) Quit\n> " << std::flush;
+}
+
+const MenuItem* find_item(std::string_view key) {
+    for (const auto& item : kMenu) {
+        if (!item.key.empty() && item.key == key) return &item;
+    }
+    return nullptr;
 }
 
 } // namespace
@@ -61,7 +91,7 @@ void print_menu(const stocknet::ui::Session& login) {
 int main() {
     try {
         auto database = stocknet::db::connect();
-        stocknet::ui::Session login;
+        Session login;
 
         const int version = database.server_version();
         std::cout << "Connected to database \"" << database.dbname() << "\" as \""
@@ -75,74 +105,8 @@ int main() {
             if (!std::getline(std::cin, choice)) break;
             if (choice == "0" || choice == "q") break;
 
-            if (choice == "1") {
-                stocknet::ui::auth::register_user(database, login, std::cin, std::cout);
-            } else if (choice == "2") {
-                stocknet::ui::auth::login_user(database, login, std::cin, std::cout);
-            } else if (choice == "3") {
-                stocknet::ui::auth::logout_user(login, std::cout);
-            } else if (choice == "4") {
-                stocknet::ui::friends::send_request(database, login, std::cin, std::cout);
-            } else if (choice == "5") {
-                stocknet::ui::friends::respond_request(database, login, std::cin, std::cout);
-            } else if (choice == "6") {
-                stocknet::ui::friends::remove_friend(database, login, std::cin, std::cout);
-            } else if (choice == "7") {
-                stocknet::ui::friends::show_friends(database, login, std::cout);
-            } else if (choice == "8") {
-                stocknet::ui::friends::show_incoming(database, login, std::cout);
-            } else if (choice == "9") {
-                stocknet::ui::lists::create_list(database, login, std::cin, std::cout);
-            } else if (choice == "10") {
-                stocknet::ui::lists::set_visibility(database, login, std::cin, std::cout);
-            } else if (choice == "11") {
-                stocknet::ui::lists::share_list(database, login, std::cin, std::cout);
-            } else if (choice == "12") {
-                stocknet::ui::lists::unshare_list(database, login, std::cin, std::cout);
-            } else if (choice == "13") {
-                stocknet::ui::lists::show_accessible_lists(database, login, std::cout);
-            } else if (choice == "31") {
-                stocknet::ui::lists::add_stock(database, login, std::cin, std::cout);
-            } else if (choice == "32") {
-                stocknet::ui::lists::remove_stock(database, login, std::cin, std::cout);
-            } else if (choice == "33") {
-                stocknet::ui::lists::show_list(database, login, std::cin, std::cout);
-            } else if (choice == "34") {
-                stocknet::ui::lists::delete_list(database, login, std::cin, std::cout);
-            } else if (choice == "14") {
-                stocknet::ui::portfolio::create_portfolio(database, login, std::cin, std::cout);
-            } else if (choice == "15") {
-                stocknet::ui::portfolio::show_portfolios(database, login, std::cout);
-            } else if (choice == "16") {
-                stocknet::ui::portfolio::show_holdings(database, login, std::cin, std::cout);
-            } else if (choice == "17") {
-                stocknet::ui::portfolio::deposit(database, login, std::cin, std::cout);
-            } else if (choice == "18") {
-                stocknet::ui::portfolio::withdraw(database, login, std::cin, std::cout);
-            } else if (choice == "19") {
-                stocknet::ui::portfolio::transfer(database, login, std::cin, std::cout);
-            } else if (choice == "20") {
-                stocknet::ui::portfolio::buy(database, login, std::cin, std::cout);
-            } else if (choice == "21") {
-                stocknet::ui::portfolio::sell(database, login, std::cin, std::cout);
-            } else if (choice == "22") {
-                stocknet::ui::portfolio::show_history(database, login, std::cin, std::cout);
-            } else if (choice == "23") {
-                stocknet::ui::stocks::record_price(database, login, std::cin, std::cout);
-            } else if (choice == "24") {
-                stocknet::ui::stocks::show_history(database, login, std::cin, std::cout);
-            } else if (choice == "25") {
-                stocknet::ui::stocks::predict(database, login, std::cin, std::cout);
-            } else if (choice == "26") {
-                stocknet::ui::stocks::portfolio_stats(database, login, std::cin, std::cout);
-            } else if (choice == "27") {
-                stocknet::ui::stocks::list_stats(database, login, std::cin, std::cout);
-            } else if (choice == "28") {
-                stocknet::ui::reviews::write_review(database, login, std::cin, std::cout);
-            } else if (choice == "29") {
-                stocknet::ui::reviews::delete_review(database, login, std::cin, std::cout);
-            } else if (choice == "30") {
-                stocknet::ui::reviews::show_reviews(database, login, std::cin, std::cout);
+            if (const MenuItem* item = find_item(choice)) {
+                item->action(database, login);
             } else {
                 std::cout << "Unknown option: " << choice << '\n';
             }
