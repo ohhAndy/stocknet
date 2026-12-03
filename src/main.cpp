@@ -22,8 +22,8 @@ struct MenuItem {
 };
 
 // The menu, in display order. An entry with an empty key prints a blank line
-// between groups. List-contents options are numbered 31-34 so the existing
-// numbers stay the same, but they are shown with the other list options.
+// between groups. Options added later (31-35) keep the existing numbers
+// unchanged but are shown with the other options of their group.
 const MenuItem kMenu[] = {
     {"1", "Register", [](Db& db, Session& s) { ui::auth::register_user(db, s, std::cin, std::cout); }},
     {"2", "Login", [](Db& db, Session& s) { ui::auth::login_user(db, s, std::cin, std::cout); }},
@@ -34,6 +34,7 @@ const MenuItem kMenu[] = {
     {"6", "Remove friend", [](Db& db, Session& s) { ui::friends::remove_friend(db, s, std::cin, std::cout); }},
     {"7", "List friends", [](Db& db, Session& s) { ui::friends::show_friends(db, s, std::cout); }},
     {"8", "List incoming requests", [](Db& db, Session& s) { ui::friends::show_incoming(db, s, std::cout); }},
+    {"35", "List outgoing requests", [](Db& db, Session& s) { ui::friends::show_outgoing(db, s, std::cout); }},
     {},
     {"9", "Create stock list", [](Db& db, Session& s) { ui::lists::create_list(db, s, std::cin, std::cout); }},
     {"10", "Set list visibility", [](Db& db, Session& s) { ui::lists::set_visibility(db, s, std::cin, std::cout); }},

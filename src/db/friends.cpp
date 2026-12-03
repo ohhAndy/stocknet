@@ -163,4 +163,26 @@ std::vector<FriendRow> list_incoming_requests(pqxx::connection& database,
     return items;
 }
 
+std::vector<FriendRow> list_outgoing_requests(pqxx::connection& database,
+                                              const std::string& user_name) {
+    pqxx::read_transaction action{database};
+    const pqxx::result result = action.exec_params(
+        "SELECT requestee AS other_user, status, updated_at::text AS updated_at "
+        "FROM Friendships "
+        "WHERE requester = $1 AND status = 'PENDING' "
+        "ORDER BY updated_at DESC",
+        user_name);
+
+    std::vector<FriendRow> items;
+    items.reserve(result.size());
+    for (const auto& row : result) {
+        items.push_back(FriendRow{
+            row["other_user"].as<std::string>(),
+            row["status"].as<std::string>(),
+            row["updated_at"].as<std::string>()
+        });
+    }
+    return items;
+}
+
 } // namespace stocknet::db

@@ -98,4 +98,19 @@ void show_incoming(pqxx::connection& database, const Session& login, std::ostrea
     }
 }
 
+void show_outgoing(pqxx::connection& database, const Session& login, std::ostream& screen) {
+    if (!require_login(login, screen)) return;
+
+    const auto entries = db::list_outgoing_requests(database, *login.username);
+    if (entries.empty()) {
+        screen << "No outgoing requests.\n";
+        return;
+    }
+
+    screen << "Outgoing requests (not yet answered):\n";
+    for (const auto& entry : entries) {
+        screen << "- to " << entry.other_user << " at " << entry.updated_at << "\n";
+    }
+}
+
 }

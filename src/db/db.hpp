@@ -81,6 +81,9 @@ std::vector<FriendRow> list_friends(pqxx::connection& conn,
 std::vector<FriendRow> list_incoming_requests(pqxx::connection& conn,
                                               const std::string& username);
 
+std::vector<FriendRow> list_outgoing_requests(pqxx::connection& conn,
+                                              const std::string& username);
+
 // For Lists and sharing (db/lists.cpp)
 std::optional<int> create_stock_list(pqxx::connection& conn,
                                      const std::string& creator_username,

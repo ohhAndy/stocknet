@@ -32,6 +32,7 @@ void respond_request(pqxx::connection& conn, const Session& session, std::istrea
 void remove_friend(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
 void show_friends(pqxx::connection& conn, const Session& session, std::ostream& out);
 void show_incoming(pqxx::connection& conn, const Session& session, std::ostream& out);
+void show_outgoing(pqxx::connection& conn, const Session& session, std::ostream& out);
 }
 
 namespace lists {

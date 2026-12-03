@@ -116,7 +116,10 @@ ok "Registration, duplicate account, login, logout, and login guard"
 
 alice "You can't send a friend request to yourself." 4 alice
 alice "No user named nobody." 4 nobody
+bob "No outgoing requests." 35
 alice "Friend request sent." 4 bob
+alice "- to bob at " 35
+bob "No outgoing requests." 35
 alice "You already sent bob a friend request. It's still pending." 4 bob
 bob "alice already sent you a friend request. Accept it with option 5." 4 alice
 bob "- from alice at " 8
@@ -129,6 +132,7 @@ alice "Request rejected." 5 bob n
 bob "alice rejected your last request. You can send another in" 4 alice
 alice "Friend request sent." 4 " bob "
 bob "Request accepted." 5 " alice " Yes
+alice "No outgoing requests." 35
 alice "You and bob are already friends." 4 bob
 bob "No incoming requests." 8
 alice "- bob (" 7
@@ -218,7 +222,7 @@ expect_sql 90 "SELECT count(*) FROM DailyPrices WHERE symbol IN ('AAA','BBB','CC
 last_aaa="$(sql -c "SELECT close FROM DailyPrices WHERE symbol='AAA' ORDER BY trade_date DESC LIMIT 1")"
 ok "Load second CSV"
 
-for option in {14..34}; do
+for option in {14..35}; do
   expect_cli "You must log in first." "$option"
 done
 ok "Login guard on portfolio, stock, review and list-contents options"
