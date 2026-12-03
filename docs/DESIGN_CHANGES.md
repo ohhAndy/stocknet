@@ -32,7 +32,7 @@ but no non-key determinants.
 | # | Change | Why |
 |---|--------|-----|
 | 1 | Friendships has a unique index on `(LEAST(requester, requestee), GREATEST(requester, requestee))` and `CHECK (requester <> requestee)` | The PK `(requester, requestee)` allowed both (a,b) and (b,a). That broke your own "one record per unordered pair" assumption and allowed crossed requests. |
-| 2 | Friendship `status` is limited to `PENDING / ACCEPTED / REJECTED / REMOVED` | It makes the 5-minute rule checkable. A resend is allowed when the status is REJECTED or REMOVED and `updated_at <= now() - interval '5 minutes'`. The app updates the existing row instead of inserting a new one. |
+| 2 | Friendship `status` is limited to `PENDING / ACCEPTED / REJECTED / REMOVED` | It makes the 5-minute rule checkable. After a rejection, the rejected requester can resend to that person only when `updated_at <= now() - interval '5 minutes'`; the person who rejected can send a request right away. After an unfriend (REMOVED), either side can send a request right away. The app updates the existing row instead of inserting a new one. |
 | 3 | New `StockStatsCache` and `PairStatsCache` tables | The spec requires caching stats. Per-pair caching lets a portfolio and a list containing the same two stocks share results. |
 | 4 | Statement-level triggers on DailyPrices clear cached stats whose date range covers any inserted, updated or deleted price | Without this, the cache goes stale after new daily data is added. All symbols are cleared because Beta depends on the whole market. |
 | 5 | Trigger blocks UPDATE and DELETE on `is_historical = TRUE` rows | The spec says historical data is read-only. |
@@ -56,7 +56,7 @@ These rules need cross-table checks, which a CHECK can't do. Put them in the C++
 
 ## Open questions for you
 
-- **5-minute rule direction:** after A's request to B is rejected, can B send a request to A right away? The spec only restricts the re-sender. The schema supports either reading.
+- ~~5-minute rule direction~~ Decided: the cooldown applies only to a requester who was rejected, and only toward the person who rejected them. B can send to A right away, and an unfriend has no cooldown.
 - **Beta benchmark:** the plan is the equal-weighted average daily return of all symbols. Say so in the report.
 
 ## Portfolios, market data, stats and reviews

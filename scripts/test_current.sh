@@ -124,7 +124,9 @@ alice "No incoming requests." 8
 alice "No matching pending request found." 5 bob y
 bob "Request rejected." 5 alice n
 alice "$send_failed" 4 bob
-sql -c "UPDATE Friendships SET updated_at = now() - interval '6 minutes'"
+bob "Friend request sent." 4 alice
+alice "Request rejected." 5 bob n
+bob "$send_failed" 4 alice
 alice "Friend request sent." 4 bob
 bob "Request accepted." 5 alice y
 bob "No incoming requests." 8
@@ -170,10 +172,12 @@ bob "Friend removed." 6 alice
 alice "No friends yet." 7
 bob "No friends yet." 7
 expect_sql 0 "SELECT count(*) FROM Friendships WHERE status = 'ACCEPTED' AND 'alice' IN (requester, requestee)"
+alice "Friend request sent." 4 bob
+bob "Request rejected." 5 alice n
 alice "$send_failed" 4 bob
 sql -c "UPDATE Friendships SET updated_at = now() - interval '6 minutes'"
 alice "Friend request sent." 4 bob
-ok "Friend removal and resend cooldown"
+ok "Friend removal, rejection cooldown and cooldown expiry"
 
 # ---------------------------------------------------------------------------
 # Portfolios, market data, stats, reviews

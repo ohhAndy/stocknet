@@ -168,8 +168,10 @@ CREATE TABLE Reviews (
 -- rejection/removal so the 5-minute resend rule can be checked.
 --   PENDING   requester asked, requestee has not answered
 --   ACCEPTED  friends
---   REJECTED  requestee rejected; resend allowed when updated_at <= now() - 5 min
---   REMOVED   either side unfriended; same 5-minute rule
+--   REJECTED  requestee rejected; the rejected requester may resend to the
+--             same person when updated_at <= now() - 5 min. The requestee
+--             may send a request right away.
+--   REMOVED   either side unfriended; either may send a request right away
 -- On a new request for an existing pair, the app UPDATEs the row
 -- (requester, requestee, status = 'PENDING', updated_at = now()).
 -- ---------------------------------------------------------------------------

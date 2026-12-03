@@ -46,7 +46,10 @@ bool send_friend_request(pqxx::connection& database,
         return false;
     }
 
-    if (last_sender == sender) {
+    // Only a rejected requester waits 5 minutes before asking the same person
+    // again. The person who rejected, and either side after an unfriend, may
+    // send a request right away.
+    if (state == "REJECTED" && last_sender == sender) {
         const pqxx::result wait_check = action.exec_params(
             "SELECT ($1::timestamptz <= now() - interval '5 minutes') AS allowed",
             row["updated_at"].c_str());
