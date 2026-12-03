@@ -1,0 +1,45 @@
+#pragma once
+
+#include <istream>
+#include <optional>
+#include <ostream>
+#include <string>
+
+#include <pqxx/pqxx>
+
+namespace stocknet::ui {
+
+struct Session {
+    std::optional<std::string> username;
+
+    bool logged_in() const {
+        return username.has_value();
+    }
+};
+
+bool require_login(const Session& session, std::ostream& out);
+std::string prompt_line(const std::string& prompt, std::istream& in, std::ostream& out);
+
+namespace auth {
+void register_user(pqxx::connection& conn, Session& session, std::istream& in, std::ostream& out);
+void login_user(pqxx::connection& conn, Session& session, std::istream& in, std::ostream& out);
+void logout_user(Session& session, std::ostream& out);
+}
+
+namespace friends {
+void send_request(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void respond_request(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void remove_friend(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void show_friends(pqxx::connection& conn, const Session& session, std::ostream& out);
+void show_incoming(pqxx::connection& conn, const Session& session, std::ostream& out);
+}
+
+namespace lists {
+void create_list(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void set_visibility(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void share_list(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void unshare_list(pqxx::connection& conn, const Session& session, std::istream& in, std::ostream& out);
+void show_accessible_lists(pqxx::connection& conn, const Session& session, std::ostream& out);
+}
+
+}

@@ -1,4 +1,73 @@
-// friends.cpp — stub, to be implemented.
+#include "ui.hpp"
 
-namespace stocknet::friends {
-} // namespace stocknet::friends
+#include <iostream>
+
+#include "db.hpp"
+
+namespace stocknet::ui::friends {
+
+void send_request(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
+	if (!require_login(login, screen)) return;
+
+	const std::string friend_name = prompt_line("Send request to username: ", input, screen);
+	if (friend_name.empty()) {
+		screen << "Username is required.\n";
+		return;
+	}
+
+	const bool worked = db::send_friend_request(database, *login.username, friend_name);
+	screen << (worked ? "Friend request sent.\n"
+			   : "Could not send request (missing user, cooldown, or invalid state).\n");
+}
+
+void respond_request(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
+	if (!require_login(login, screen)) return;
+
+	const std::string sender = prompt_line("Respond to requester username: ", input, screen);
+	const std::string answer = prompt_line("Accept? (y/n): ", input, screen);
+	const bool said_yes = (answer == "y" || answer == "Y" || answer == "yes" || answer == "YES");
+
+	const bool worked = db::respond_friend_request(database, *login.username, sender, said_yes);
+	screen << (worked ? (said_yes ? "Request accepted.\n" : "Request rejected.\n")
+			   : "No matching pending request found.\n");
+}
+
+void remove_friend(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
+	if (!require_login(login, screen)) return;
+
+	const std::string friend_name = prompt_line("Remove friend username: ", input, screen);
+	const bool worked = db::remove_friendship(database, *login.username, friend_name);
+	screen << (worked ? "Friend removed.\n" : "No accepted friendship found.\n");
+}
+
+void show_friends(pqxx::connection& database, const Session& login, std::ostream& screen) {
+	if (!require_login(login, screen)) return;
+
+	const auto entries = db::list_friends(database, *login.username);
+	if (entries.empty()) {
+		screen << "No friends yet.\n";
+		return;
+	}
+
+	screen << "Friends:\n";
+	for (const auto& entry : entries) {
+		screen << "- " << entry.other_user << " (" << entry.updated_at << ")\n";
+	}
+}
+
+void show_incoming(pqxx::connection& database, const Session& login, std::ostream& screen) {
+	if (!require_login(login, screen)) return;
+
+	const auto entries = db::list_incoming_requests(database, *login.username);
+	if (entries.empty()) {
+		screen << "No incoming requests.\n";
+		return;
+	}
+
+	screen << "Incoming requests:\n";
+	for (const auto& entry : entries) {
+		screen << "- from " << entry.other_user << " at " << entry.updated_at << "\n";
+	}
+}
+
+}
