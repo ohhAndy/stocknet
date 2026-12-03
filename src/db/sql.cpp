@@ -57,7 +57,7 @@ std::string normalize(std::string_view sql) {
 // get their own indented lines. Short ones such as EXISTS (SELECT 1 ...) stay
 // inline.
 std::vector<bool> expanded_parens(const std::string& s) {
-    constexpr std::size_t kLongSubquery = 50;
+    constexpr std::size_t kLongSubquery = 60;
     std::vector<bool> expanded(s.size(), false);
     std::stack<std::size_t> open;
     bool in_quote = false;
@@ -75,8 +75,8 @@ std::vector<bool> expanded_parens(const std::string& s) {
     return expanded;
 }
 
-// Length of the SELECT list that starts at s[start]: up to its FROM, or the
-// end of the enclosing parentheses.
+// Length of the SELECT list that starts at s[start]: up to the next clause
+// (FROM, WHERE, ...) at the same depth, or the end of the enclosing parentheses.
 std::size_t select_list_length(const std::string& s, std::size_t start) {
     int depth = 0;
     bool in_quote = false;
@@ -85,7 +85,13 @@ std::size_t select_list_length(const std::string& s, std::size_t start) {
         if (in_quote) continue;
         if (s[i] == '(') ++depth;
         if (s[i] == ')' && --depth < 0) return i - start;
-        if (depth == 0 && s.compare(i, 6, " FROM ") == 0) return i - start;
+        if (depth == 0 && s[i] == ' ') {
+            const std::string next = word_at(s, i + 1);
+            if (next == "FROM" || next == "WHERE" || next == "GROUP" || next == "ORDER"
+                || next == "LIMIT" || next == "UNION" || next == "RETURNING") {
+                return i - start;
+            }
+        }
     }
     return s.size() - start;
 }
@@ -165,25 +171,25 @@ std::string format_sql(std::string_view sql) {
             bool clause = false;
             int extra = 0;
             if (breakable) {
-                if (next == "FROM") {
-                    clause = prev != "DELETE";
-                    if (clause && wrapping_here()) wrapped_selects.pop_back();
-                }
+                if (next == "FROM") clause = prev != "DELETE";
                 else if (next == "WHERE" || next == "GROUP" || next == "ORDER" || next == "HAVING"
                          || next == "LIMIT" || next == "RETURNING" || next == "VALUES"
                          || next == "UNION" || next == "LEFT" || next == "CROSS") clause = true;
                 else if (next == "SET") clause = !(prev == "UPDATE" && word_before(s, i - 7) == "DO");
                 else if (next == "JOIN") clause = prev != "LEFT" && prev != "CROSS" && prev != "INNER";
                 else if (next == "ON") clause = after == "CONFLICT";
-                else if (next == "DO") clause = after == "UPDATE" || after == "NOTHING";
-                else if (next == "FOR") clause = after == "UPDATE";
-                else if (starts_statement(next)) clause = prev_char == ')';
+                else if (next == "DO") clause = prev != "CONFLICT" && (after == "UPDATE" || after == "NOTHING");
+                else if (next == "USING") clause = prev_char != ')';  // DELETE ... USING, not JOIN ... USING
+                else if (next == "FOR") clause = after == "UPDATE" || after == "SHARE";
+                else if (starts_statement(next)) clause = prev_char == ')' || prev == "UNION" || prev == "ALL";
                 else if (next == "AND" && !between && case_depth == 0) {
                     clause = true;
                     extra = 2;
                 }
             }
             if (clause) {
+                // A clause ends the SELECT list it follows.
+                if (wrapping_here() && !starts_statement(next) && next != "AND") wrapped_selects.pop_back();
                 new_line(extra);
             } else {
                 out += ' ';
