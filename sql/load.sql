@@ -1,7 +1,5 @@
--- Load SP500History.csv into Stocks + DailyPrices as historical data.
 -- Usage: psql -d <db> -v ON_ERROR_STOP=1 -v csv=/data/SP500History.csv -f sql/load.sql
--- Server-side COPY reads the file as the server's OS user, so the CSV must be
--- readable by the postgres user (e.g. under /data).
+-- The CSV must be readable by the server's OS user (server-side COPY).
 
 BEGIN;
 
@@ -32,7 +30,7 @@ FROM staging
 WHERE symbol IS NOT NULL AND ts IS NOT NULL AND close IS NOT NULL
 ORDER BY symbol, ts;
 
--- Rows skipped because of missing values (should be 0; check if not).
+-- Should be 0.
 SELECT count(*) AS skipped_rows
 FROM staging
 WHERE symbol IS NULL OR ts IS NULL OR close IS NULL;

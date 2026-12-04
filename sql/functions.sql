@@ -1,15 +1,6 @@
--- SQL functions: the statistics and prediction computations, and the list
--- access and review visibility rules shared by several queries.
-
--- Access rule for stock lists: the creator, anyone if public, or a user the
--- list is shared with. get_accessible_lists is the list form of
--- can_user_access_list; keep the two in step.
--- visibility is the spec's category, derived from the data (not stored):
---   'public'  is_public
---   'shared'  not public, shared with at least one user
---   'private' otherwise (only the creator can see it)
+-- Keep the access rule in step with can_user_access_list.
 -- DROP first: CREATE OR REPLACE cannot change a function's result columns.
-SET client_min_messages = warning;  -- hide the "does not exist, skipping" notice
+SET client_min_messages = warning;
 DROP FUNCTION IF EXISTS get_accessible_lists(VARCHAR);
 CREATE FUNCTION get_accessible_lists(p_username VARCHAR)
 RETURNS TABLE(
@@ -54,7 +45,6 @@ RETURNS BOOLEAN AS $$
     );
 $$ LANGUAGE sql STABLE;
 
--- Daily simple returns within [p_start, p_end].
 CREATE OR REPLACE FUNCTION daily_returns(p_symbols VARCHAR[], p_start DATE, p_end DATE)
 RETURNS TABLE(symbol VARCHAR, trade_date DATE, ret DOUBLE PRECISION) AS $$
     SELECT x.symbol, x.trade_date, x.ret
@@ -71,7 +61,7 @@ RETURNS TABLE(symbol VARCHAR, trade_date DATE, ret DOUBLE PRECISION) AS $$
     WHERE x.ret IS NOT NULL;
 $$ LANGUAGE sql STABLE;
 
--- Beta benchmark: equal-weighted average daily return of all symbols.
+-- Beta's benchmark: equal-weighted average daily return of all symbols.
 CREATE OR REPLACE FUNCTION market_returns(p_start DATE, p_end DATE)
 RETURNS TABLE(trade_date DATE, ret DOUBLE PRECISION) AS $$
     SELECT x.trade_date, avg(x.ret)
@@ -87,7 +77,6 @@ RETURNS TABLE(trade_date DATE, ret DOUBLE PRECISION) AS $$
     GROUP BY x.trade_date;
 $$ LANGUAGE sql STABLE;
 
--- CoV and beta per symbol; only cache misses are computed.
 CREATE OR REPLACE FUNCTION get_stock_stats(p_symbols VARCHAR[], p_start DATE, p_end DATE)
 RETURNS TABLE(symbol VARCHAR, cov DOUBLE PRECISION, beta DOUBLE PRECISION, from_cache BOOLEAN) AS $$
 #variable_conflict use_column
@@ -133,7 +122,6 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Covariance/correlation of daily returns; only cache misses are computed.
 -- The diagonal is computed each call (PairStatsCache requires a < b).
 CREATE OR REPLACE FUNCTION get_pair_stats(p_symbols VARCHAR[], p_start DATE, p_end DATE)
 RETURNS TABLE(symbol_a VARCHAR, symbol_b VARCHAR,
@@ -192,7 +180,6 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Linear-trend prediction for the next p_days weekdays.
 CREATE OR REPLACE FUNCTION predict_prices(p_symbol VARCHAR, p_days INT,
                                           p_lookback INTERVAL DEFAULT INTERVAL '1 year')
 RETURNS TABLE(trade_date DATE, predicted_close NUMERIC) AS $$
@@ -220,7 +207,6 @@ RETURNS TABLE(trade_date DATE, predicted_close NUMERIC) AS $$
     ORDER BY f.d;
 $$ LANGUAGE sql STABLE;
 
--- Public list: all reviews. Otherwise the creator sees all, others their own.
 CREATE OR REPLACE FUNCTION get_visible_reviews(p_list_id INT, p_viewer VARCHAR)
 RETURNS TABLE(list_id INT, username VARCHAR, review_text VARCHAR,
               created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ) AS $$

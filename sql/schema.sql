@@ -1,14 +1,6 @@
--- stocknet: schema for the stock portfolio + social network app.
--- Target: PostgreSQL 19 (also runs on 13+). Uses no extensions.
--- Run on an empty database:  psql -d <db> -v ON_ERROR_STOP=1 -f sql/schema.sql
-
 BEGIN;
 
--- ---------------------------------------------------------------------------
--- Users
--- ---------------------------------------------------------------------------
--- Passwords are never stored in plain text. The app generates a random salt
--- and stores encode(sha256(convert_to(salt || password, 'UTF8')), 'hex').
+-- password_hash = hex sha256(password_salt || password)
 CREATE TABLE Users (
     username       VARCHAR(32) PRIMARY KEY,
     password_hash  CHAR(64)    NOT NULL,
@@ -17,16 +9,11 @@ CREATE TABLE Users (
     CHECK (username ~ '^[A-Za-z0-9_]{3,32}$')
 );
 
--- ---------------------------------------------------------------------------
--- Stocks and prices
--- ---------------------------------------------------------------------------
 CREATE TABLE Stocks (
     symbol  VARCHAR(10) PRIMARY KEY
 );
 
--- One table holds both the read-only historical data (is_historical = TRUE)
--- and user-entered daily data (is_historical = FALSE), so this table is
--- itself the "unified view" the spec asks for.
+-- Historical and user-entered prices share this table (the unified view).
 CREATE TABLE DailyPrices (
     symbol         VARCHAR(10)   NOT NULL REFERENCES Stocks(symbol) ON DELETE CASCADE,
     trade_date     DATE          NOT NULL,
@@ -49,7 +36,6 @@ CREATE TABLE DailyPrices (
     CHECK (volume IS NULL OR volume >= 0)
 );
 
--- Historical rows are read-only: block UPDATE and DELETE on them.
 CREATE FUNCTION protect_historical_prices() RETURNS trigger AS $$
 BEGIN
     IF OLD.is_historical THEN
@@ -66,9 +52,6 @@ CREATE TRIGGER daily_prices_read_only_history
     BEFORE UPDATE OR DELETE ON DailyPrices
     FOR EACH ROW EXECUTE FUNCTION protect_historical_prices();
 
--- ---------------------------------------------------------------------------
--- Portfolios and holdings
--- ---------------------------------------------------------------------------
 CREATE TABLE Portfolios (
     portfolio_id    SERIAL        PRIMARY KEY,
     owner_username  VARCHAR(32)   NOT NULL REFERENCES Users(username) ON DELETE CASCADE,
@@ -77,8 +60,6 @@ CREATE TABLE Portfolios (
     UNIQUE (owner_username, name)
 );
 
--- A row exists only while shares > 0. The app deletes the row when a sale
--- brings the position to zero.
 CREATE TABLE HoldsStock (
     portfolio_id  INT         NOT NULL REFERENCES Portfolios(portfolio_id) ON DELETE CASCADE,
     symbol        VARCHAR(10) NOT NULL REFERENCES Stocks(symbol),
@@ -86,10 +67,7 @@ CREATE TABLE HoldsStock (
     PRIMARY KEY (portfolio_id, symbol)
 );
 
--- ---------------------------------------------------------------------------
--- Transactions (disjoint ISA: every transaction is exactly one of
--- TRADE or CASH, enforced by the kind column + composite foreign keys)
--- ---------------------------------------------------------------------------
+-- Disjoint ISA: each subtype pins kind and references (transaction_id, kind).
 CREATE TABLE TransactionHistory (
     transaction_id  BIGSERIAL   PRIMARY KEY,
     portfolio_id    INT         NOT NULL REFERENCES Portfolios(portfolio_id) ON DELETE CASCADE,
@@ -109,9 +87,6 @@ CREATE TABLE Trade (
         REFERENCES TransactionHistory(transaction_id, kind) ON DELETE CASCADE
 );
 
--- DEPOSIT / WITHDRAWAL move money to or from an external bank account.
--- TRANSFER moves money from TransactionHistory.portfolio_id to
--- destination_portfolio_id (both must belong to the same user; app-checked).
 CREATE TABLE CashMovement (
     transaction_id            BIGINT        PRIMARY KEY,
     kind                      VARCHAR(5)    NOT NULL DEFAULT 'CASH' CHECK (kind = 'CASH'),
@@ -123,13 +98,6 @@ CREATE TABLE CashMovement (
         REFERENCES TransactionHistory(transaction_id, kind) ON DELETE CASCADE
 );
 
--- ---------------------------------------------------------------------------
--- Stock lists, sharing, reviews
--- ---------------------------------------------------------------------------
--- Visibility shown to users is derived, not stored:
---   is_public                       -> 'public'
---   NOT is_public AND shared rows   -> 'shared'
---   otherwise                       -> 'private'
 CREATE TABLE StockLists (
     list_id           SERIAL      PRIMARY KEY,
     creator_username  VARCHAR(32) NOT NULL REFERENCES Users(username) ON DELETE CASCADE,
@@ -145,15 +113,12 @@ CREATE TABLE ListItems (
     PRIMARY KEY (list_id, symbol)
 );
 
--- The app checks that username is a friend of the creator before inserting.
 CREATE TABLE SharedWith (
     list_id   INT         NOT NULL REFERENCES StockLists(list_id) ON DELETE CASCADE,
     username  VARCHAR(32) NOT NULL REFERENCES Users(username) ON DELETE CASCADE,
     PRIMARY KEY (list_id, username)
 );
 
--- One review per (list, user). Deleting a list deletes its reviews.
--- The app checks the list is accessible to the reviewer before inserting.
 CREATE TABLE Reviews (
     list_id      INT           NOT NULL REFERENCES StockLists(list_id) ON DELETE CASCADE,
     username     VARCHAR(32)   NOT NULL REFERENCES Users(username) ON DELETE CASCADE,
@@ -163,18 +128,8 @@ CREATE TABLE Reviews (
     PRIMARY KEY (list_id, username)
 );
 
--- ---------------------------------------------------------------------------
--- Friendships: one row per unordered pair of users, kept after
--- rejection/removal so the 5-minute resend rule can be checked.
---   PENDING   requester asked, requestee has not answered
---   ACCEPTED  friends
---   REJECTED  requestee rejected; the rejected requester may resend to the
---             same person when updated_at <= now() - 5 min. The requestee
---             may send a request right away.
---   REMOVED   unfriended. The app stores the removed user as requester and
---             the remover as requestee; the removed user may send a new
---             request when updated_at <= now() - 5 min, the remover right away.
--- ---------------------------------------------------------------------------
+-- One row per pair, kept after REJECTED/REMOVED for the 5-minute rule.
+-- In those states requester is the user who must wait.
 CREATE TABLE Friendships (
     requester   VARCHAR(32) NOT NULL REFERENCES Users(username) ON DELETE CASCADE,
     requestee   VARCHAR(32) NOT NULL REFERENCES Users(username) ON DELETE CASCADE,
@@ -189,17 +144,12 @@ CREATE TABLE Friendships (
 CREATE UNIQUE INDEX friendships_unordered_pair
     ON Friendships (LEAST(requester, requestee), GREATEST(requester, requestee));
 
--- ---------------------------------------------------------------------------
--- Statistics cache. Per-stock and per-pair results are cached separately so
--- that a pair computed for one portfolio is reused by any portfolio or list
--- containing the same two stocks over the same interval.
--- ---------------------------------------------------------------------------
 CREATE TABLE StockStatsCache (
     symbol       VARCHAR(10) NOT NULL REFERENCES Stocks(symbol) ON DELETE CASCADE,
     start_date   DATE        NOT NULL,
     end_date     DATE        NOT NULL,
-    cov          DOUBLE PRECISION,   -- coefficient of variation of close price
-    beta         DOUBLE PRECISION,   -- vs. equal-weighted market daily return
+    cov          DOUBLE PRECISION,   -- coefficient of variation, not covariance
+    beta         DOUBLE PRECISION,
     computed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (symbol, start_date, end_date),
     CHECK (start_date <= end_date)
@@ -210,7 +160,7 @@ CREATE TABLE PairStatsCache (
     symbol_b     VARCHAR(10) NOT NULL REFERENCES Stocks(symbol) ON DELETE CASCADE,
     start_date   DATE        NOT NULL,
     end_date     DATE        NOT NULL,
-    covariance   DOUBLE PRECISION,   -- of daily returns
+    covariance   DOUBLE PRECISION,
     correlation  DOUBLE PRECISION,
     computed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (symbol_a, symbol_b, start_date, end_date),
@@ -218,10 +168,7 @@ CREATE TABLE PairStatsCache (
     CHECK (start_date <= end_date)
 );
 
--- New or changed prices invalidate every cached result whose interval covers
--- an affected date. All symbols are invalidated (not only the changed one)
--- because beta depends on the market return, which uses every stock.
--- Statement-level so a bulk insert runs one DELETE, not one per row.
+-- Clears all symbols, not just the changed one: beta depends on every stock.
 CREATE FUNCTION invalidate_stats_cache() RETURNS trigger AS $$
 DECLARE
     lo DATE;
@@ -251,9 +198,6 @@ CREATE TRIGGER daily_prices_invalidate_cache_del
     REFERENCING OLD TABLE AS changed_rows
     FOR EACH STATEMENT EXECUTE FUNCTION invalidate_stats_cache();
 
--- ---------------------------------------------------------------------------
--- Indexes for common access paths not covered by a primary key
--- ---------------------------------------------------------------------------
 CREATE INDEX daily_prices_by_date      ON DailyPrices (trade_date);
 CREATE INDEX portfolios_by_owner       ON Portfolios (owner_username);
 CREATE INDEX transactions_by_portfolio ON TransactionHistory (portfolio_id, created_at);
