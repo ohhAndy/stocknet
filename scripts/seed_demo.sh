@@ -18,7 +18,7 @@ if [[ ! -x "$app" ]]; then
 fi
 : "${PGDATABASE:?PGDATABASE must be set}"
 # A user's STOCKNET_SHOW_SQL would only add noise here.
-unset STOCKNET_SHOW_SQL
+unset STOCKNET_SHOW_SQL STOCKNET_UI
 
 password=demo
 output=""

@@ -4,12 +4,14 @@
 
 #include "db/db.hpp"
 #include "ui/input.hpp"
+#include "ui/style.hpp"
 
 namespace stocknet::ui {
 
 bool require_login(const Session& login, std::ostream& screen) {
     if (login.logged_in()) return true;
-    screen << "You must log in first.\n";
+    style::fail(screen, style::fancy() ? "You must log in first: option 2 (Login) or 1 (Register)."
+                                       : "You must log in first.");
     return false;
 }
 
@@ -28,17 +30,17 @@ void register_user(pqxx::connection& database, Session& login, std::istream& inp
     const std::string pass_text = prompt_line("New password: ", input, screen);
 
     if (user.empty() || pass_text.empty()) {
-        screen << "Username and password can't be empty.\n";
+        style::fail(screen, "Username and password can't be empty.");
         return;
     }
 
     if (!db::create_user(database, user, pass_text)) {
-        screen << "Registration failed.\n";
+        style::fail(screen, "Registration failed.");
         return;
     }
 
     login.username = user;
-    screen << "Registered and logged in as " << user << ".\n";
+    style::ok(screen, "Registered and logged in as " + style::bold(user) + ".");
 }
 
 void login_user(pqxx::connection& database, Session& login, std::istream& input, std::ostream& screen) {
@@ -46,21 +48,21 @@ void login_user(pqxx::connection& database, Session& login, std::istream& input,
     const std::string pass_text = prompt_line("Password: ", input, screen);
 
     if (!db::authenticate_user(database, user, pass_text)) {
-        screen << "Login failed.\n";
+        style::fail(screen, "Login failed.");
         return;
     }
 
     login.username = user;
-    screen << "Logged in as " << user << ".\n";
+    style::ok(screen, "Logged in as " + style::bold(user) + ".");
 }
 
 void logout_user(Session& login, std::ostream& screen) {
     if (!login.logged_in()) {
-        screen << "No active session.\n";
+        style::info(screen, "No active session.");
         return;
     }
 
-    screen << "Logged out from " << *login.username << ".\n";
+    style::ok(screen, "Logged out from " + *login.username + ".");
     login.username.reset();
 }
 

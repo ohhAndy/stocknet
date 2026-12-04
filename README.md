@@ -13,12 +13,14 @@ sql/functions.sql      statistics, prediction, list access and review visibility
 sql/indexes.sql        extra indexes
 src/main.cpp           menu loop
 src/ui/                UI layer: prompts and output, one file per feature
+src/ui/style.*         terminal colours, tables and charts (see "Interface" below)
 src/db/                DB layer: SQL via libpqxx, one file per feature (sql.hpp runs every query)
 scripts/reset_db.sh    rebuilds the database from scratch
 scripts/seed_demo.sh   fills a fresh database with demo users, portfolios, lists and reviews
 scripts/run_tests.sh   end-to-end tests on a throwaway server (PG_HOME=... to pick one)
 docs/DESIGN.md         schema, changes from the original design, design decisions
 docs/SQL_REFERENCE.md  the SQL behind each menu option
+docs/UI_APPENDIX.md    report appendix: interface improvements
 ```
 
 ## Requirements
@@ -76,6 +78,7 @@ from the environment:
 | `PGPORT`     | server port (default: 5432)                 |
 | `PG_HOME`    | PostgreSQL install used by `reset_db.sh` (default `/data/pg19`) |
 | `STOCKNET_SHOW_SQL` | set to `1` to print every query, its parameters and its row count (see below) |
+| `STOCKNET_UI` | `plain` or `fancy` to force the interface style (default: fancy in a terminal) |
 
 Example:
 
@@ -97,6 +100,27 @@ sent as parameters, never pasted into the SQL text. To keep a copy, add
 `2> sql.log`. With the variable unset, nothing extra is printed.
 [`docs/SQL_REFERENCE.md`](docs/SQL_REFERENCE.md) has the same SQL for every
 menu option, matched to the spec, with the SQL functions it calls.
+
+## Interface
+
+Run in a terminal, the app uses colour, tables and charts:
+
+- The menu is grouped by feature in two columns. It shows who is logged in,
+  and greys out options that need a login.
+- After each option the result stays on screen. Type the next number, or
+  press Enter to see the menu again.
+- When an option needs a portfolio or list, it lists yours first. Pick one by
+  `#` or by name; Enter cancels. A wrong choice is asked again.
+- Portfolios and holdings show dollar amounts, each holding's weight as a bar,
+  and a total. Cash changes print the new balance.
+- Price history (24) is a filled line chart. Predictions (25) draw the
+  forecast after the last year of history, in another colour.
+- Statistics (26, 27) mark each row as cached or computed now, say in words
+  what each beta means, and draw the correlation matrix as a heatmap.
+
+When stdout is not a terminal (pipes, `scripts/`), or `NO_COLOR` is set, the
+output is plain text, the same as before these changes. The tests and
+`seed_demo.sh` rely on that. `STOCKNET_UI=plain` forces plain text anywhere.
 
 ## Resetting the database
 

@@ -1,20 +1,16 @@
 #include "ui/ui.hpp"
 
+#include <cstdio>
 #include <iomanip>
 #include <iostream>
 
 #include "db/db.hpp"
 #include "ui/input.hpp"
+#include "ui/style.hpp"
 
 namespace stocknet::ui::lists {
 
 namespace {
-
-std::optional<int> prompt_list_id(const std::string& message, std::istream& input, std::ostream& screen) {
-    const auto number = input::parse_int(input::trim(prompt_line(message, input, screen)));
-    if (!number) screen << "Invalid list ID.\n";
-    return number;
-}
 
 const char* describe(db::ListEditStatus status) {
     switch (status) {
@@ -35,52 +31,60 @@ void create_list(pqxx::connection& database, const Session& login, std::istream&
 
     const std::string title = input::trim(prompt_line("List name: ", input, screen));
     if (title.empty()) {
-        screen << "List name is required.\n";
+        style::fail(screen, "List name is required.");
         return;
     }
     const bool public_list = input::parse_yes(prompt_line("Public? (y/n): ", input, screen));
 
     const auto new_number = db::create_stock_list(database, *login.username, title, public_list);
     if (!new_number.has_value()) {
-        screen << "Could not create list (duplicate name or invalid input).\n";
+        style::fail(screen, "Could not create list (duplicate name or invalid input).");
         return;
     }
 
-    screen << "Created list #" << *new_number << ".\n";
+    style::ok(screen, "Created list #" + std::to_string(*new_number) + ".");
 }
 
 void set_visibility(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_list_id("List ID: ", input, screen);
+    const auto number = pick_list(database, login, "List ID: ", ListScope::Owned, input, screen);
     if (!number) return;
     const bool public_list = input::parse_yes(prompt_line("Public? (y/n): ", input, screen));
 
     const bool worked = db::set_list_visibility(database, *number, *login.username, public_list);
-    screen << (worked ? "Visibility updated.\n" : "List not found or not owned by you.\n");
+    worked ? style::ok(screen, "Visibility updated.") : style::fail(screen, "List not found or not owned by you.");
 }
 
 void share_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_list_id("List ID to share: ", input, screen);
+    const auto number = pick_list(database, login, "List ID to share: ", ListScope::Owned, input, screen);
     if (!number) return;
+    if (style::interactive()) {
+        std::string names;
+        for (const auto& entry : db::list_friends(database, *login.username)) {
+            names += (names.empty() ? "" : ", ") + style::bold(entry.other_user);
+        }
+        style::info(screen, names.empty() ? "You have no friends yet; lists can only be shared with friends."
+                                          : "Your friends: " + names);
+    }
     const std::string person = input::trim(prompt_line("Share with username: ", input, screen));
 
     const bool worked = db::share_list_with_user(database, *number, *login.username, person);
-    screen << (worked ? "List shared.\n"
-               : "Share failed (owner mismatch, not friends, or user/list not found).\n");
+    worked ? style::ok(screen, "List shared.")
+           : style::fail(screen, "Share failed (owner mismatch, not friends, or user/list not found).");
 }
 
 void unshare_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_list_id("List ID to unshare: ", input, screen);
+    const auto number = pick_list(database, login, "List ID to unshare: ", ListScope::Owned, input, screen);
     if (!number) return;
     const std::string person = input::trim(prompt_line("Unshare with username: ", input, screen));
 
     const bool worked = db::unshare_list_with_user(database, *number, *login.username, person);
-    screen << (worked ? "Unshared.\n" : "No matching share found or list not owned by you.\n");
+    worked ? style::ok(screen, "Unshared.") : style::fail(screen, "No matching share found or list not owned by you.");
 }
 
 void show_accessible_lists(pqxx::connection& database, const Session& login, std::ostream& screen) {
@@ -88,10 +92,24 @@ void show_accessible_lists(pqxx::connection& database, const Session& login, std
 
     const auto lists = db::list_accessible_lists(database, *login.username);
     if (lists.empty()) {
-        screen << "No accessible lists.\n";
+        style::info(screen, "No accessible lists.");
         return;
     }
 
+    if (style::fancy()) {
+        style::heading(screen, "Stock lists you can see");
+        style::Table table{{"#", "Owner", "Name", "Visibility", ""}, {true, false, false, false, false}, {}, {}};
+        for (const auto& item : lists) {
+            const bool mine = item.creator_username == *login.username;
+            const std::string badge = item.visibility == "public"   ? style::green("public")
+                                      : item.visibility == "shared" ? style::cyan("shared")
+                                                                    : style::dim("private");
+            table.rows.push_back({std::to_string(item.list_id), item.creator_username, style::bold(item.name), badge,
+                                  mine ? style::dim("yours") : ""});
+        }
+        table.print(screen);
+        return;
+    }
     screen << "Accessible lists:\n";
     for (const auto& item : lists) {
         screen << "- #" << item.list_id << " " << item.creator_username << "/" << item.name
@@ -104,23 +122,23 @@ void show_accessible_lists(pqxx::connection& database, const Session& login, std
 void add_stock(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_list_id("List ID: ", input, screen);
+    const auto number = pick_list(database, login, "List ID: ", ListScope::Owned, input, screen);
     if (!number) return;
     const std::string symbol = input::normalize_symbol(prompt_line("Symbol: ", input, screen));
     const auto shares = input::parse_positive_int(input::trim(prompt_line("Shares: ", input, screen)));
     if (!shares) {
-        screen << describe(db::ListEditStatus::InvalidAmount) << '\n';
+        style::fail(screen, describe(db::ListEditStatus::InvalidAmount));
         return;
     }
 
     const auto status = db::add_list_item(database, *login.username, *number, symbol, *shares);
-    screen << (status == db::ListEditStatus::Ok ? "Added." : describe(status)) << '\n';
+    status == db::ListEditStatus::Ok ? style::ok(screen, "Added.") : style::fail(screen, describe(status));
 }
 
 void remove_stock(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_list_id("List ID: ", input, screen);
+    const auto number = pick_list(database, login, "List ID: ", ListScope::Owned, input, screen);
     if (!number) return;
     const std::string symbol = input::normalize_symbol(prompt_line("Symbol: ", input, screen));
     const std::string shares_text = input::trim(prompt_line("Shares to remove (blank = all): ", input, screen));
@@ -128,27 +146,42 @@ void remove_stock(pqxx::connection& database, const Session& login, std::istream
     if (!shares_text.empty()) {
         shares = input::parse_positive_int(shares_text);
         if (!shares) {
-            screen << describe(db::ListEditStatus::InvalidAmount) << '\n';
+            style::fail(screen, describe(db::ListEditStatus::InvalidAmount));
             return;
         }
     }
 
     const auto status = db::remove_list_item(database, *login.username, *number, symbol, shares);
-    screen << (status == db::ListEditStatus::Ok ? "Removed." : describe(status)) << '\n';
+    status == db::ListEditStatus::Ok ? style::ok(screen, "Removed.") : style::fail(screen, describe(status));
 }
 
 void show_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_list_id("List ID: ", input, screen);
+    const auto number = pick_list(database, login, "List ID: ", ListScope::Accessible, input, screen);
     if (!number) return;
     const auto items = db::list_items(database, *login.username, *number);
     if (!items) {
-        screen << "List not found or not accessible to you.\n";
+        style::fail(screen, "List not found or not accessible to you.");
         return;
     }
     if (items->empty()) {
-        screen << "The list is empty.\n";
+        style::info(screen, "The list is empty.");
+        return;
+    }
+    if (style::fancy()) {
+        style::Table table{{"Symbol", "Shares", "Last close", "As of", "Market value"},
+                           {false, true, true, false, true}, {}, {}};
+        double total = 0;
+        for (const auto& row : *items) {
+            table.rows.push_back({style::bold(row.symbol), std::to_string(row.shares), style::price(row.last_close),
+                                  row.last_date.empty() ? "n/a" : row.last_date, style::money(row.market_value)});
+            if (!row.market_value.empty()) total += std::stod(row.market_value);
+        }
+        char sum[32];
+        std::snprintf(sum, sizeof sum, "%.2f", total);
+        table.footer.push_back({style::bold("Total"), "", "", "", style::bold(style::money(sum))});
+        table.print(screen);
         return;
     }
     screen << std::left << std::setw(8) << "Symbol" << std::right << std::setw(10) << "Shares"
@@ -165,15 +198,15 @@ void show_list(pqxx::connection& database, const Session& login, std::istream& i
 void delete_list(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_list_id("List ID: ", input, screen);
+    const auto number = pick_list(database, login, "List ID: ", ListScope::Owned, input, screen);
     if (!number) return;
     if (!input::parse_yes(prompt_line("Delete this list with its stocks, shares and reviews? (y/n): ", input, screen))) {
-        screen << "Not deleted.\n";
+        style::info(screen, "Not deleted.");
         return;
     }
 
     const bool worked = db::delete_stock_list(database, *login.username, *number);
-    screen << (worked ? "Deleted list.\n" : "List not found or not owned by you.\n");
+    worked ? style::ok(screen, "Deleted list.") : style::fail(screen, "List not found or not owned by you.");
 }
 
 } // namespace stocknet::ui::lists

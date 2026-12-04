@@ -29,7 +29,7 @@ cleanup() {
 trap cleanup EXIT
 
 # Use a private socket directory and disable TCP. Never connect to the user's DB.
-unset PGSERVICE PGHOSTADDR PGOPTIONS
+unset PGSERVICE PGHOSTADDR PGOPTIONS STOCKNET_UI
 export PGHOST="$scratch" PGPORT=5432 PGDATABASE=postgres PGUSER=stocknet_test
 export PGCONNECT_TIMEOUT=5
 initdb -D "$scratch/data" -U "$PGUSER" -A trust --no-locale -E UTF8 >/dev/null

@@ -20,6 +20,15 @@ struct Session {
 bool require_login(const Session& session, std::ostream& out);
 std::string prompt_line(const std::string& prompt, std::istream& in, std::ostream& out);
 
+// Ask for a portfolio or list ID. In an interactive terminal these first show
+// the choices and also accept a name; otherwise they read a bare ID as before.
+std::optional<int> pick_portfolio(pqxx::connection& conn, const Session& session, const std::string& prompt,
+                                  std::istream& in, std::ostream& out, bool show_choices = true);
+
+enum class ListScope { Owned, Accessible };
+std::optional<int> pick_list(pqxx::connection& conn, const Session& session, const std::string& prompt,
+                             ListScope scope, std::istream& in, std::ostream& out);
+
 namespace auth {
 void register_user(pqxx::connection& conn, Session& session, std::istream& in, std::ostream& out);
 void login_user(pqxx::connection& conn, Session& session, std::istream& in, std::ostream& out);

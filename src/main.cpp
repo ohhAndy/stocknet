@@ -4,6 +4,8 @@
 #include <string_view>
 
 #include "db/db.hpp"
+#include "ui/input.hpp"
+#include "ui/style.hpp"
 #include "ui/ui.hpp"
 
 namespace {
@@ -63,7 +65,68 @@ const MenuItem kMenu[] = {
     {"30", "View reviews", [](Db& db, Session& s) { ui::reviews::show_reviews(db, s, std::cin, std::cout); }},
 };
 
+// Headings for the groups above, in order (the fancy menu only).
+const std::string_view kGroups[] = {"Account", "Friends", "Stock lists", "Portfolios", "Stocks & statistics", "Reviews"};
+
+constexpr std::size_t kMenuWidth = 76;
+
+bool needs_login(std::string_view key) {
+    return key != "1" && key != "2";
+}
+
+void print_fancy_menu(const Session& login) {
+    namespace style = ui::style;
+    const std::string title = style::paint("1;36", "stocknet") + style::dim("  ·  portfolios, stock lists & friends");
+    const std::string who = login.logged_in() ? style::green("● ") + style::bold(*login.username)
+                                              : style::dim("○ not logged in");
+    const std::size_t gap = kMenuWidth - 4 - style::width_of(title) - style::width_of(who);
+
+    std::string rule;
+    for (std::size_t i = 0; i < kMenuWidth - 2; ++i) rule += "─";
+    std::cout << '\n' << style::dim("╭" + rule + "╮") << '\n'
+              << style::dim("│") << ' ' << title << std::string(gap, ' ') << who << ' ' << style::dim("│") << '\n'
+              << style::dim("╰" + rule + "╯") << '\n';
+
+    // Two columns per group; options that need a login are greyed out until then.
+    std::size_t group = 0, column = 0;
+    auto heading = [&](std::size_t index) {
+        if (column == 1) std::cout << '\n';
+        column = 0;
+        std::cout << ' ' << style::paint("1;33", std::string{kGroups[index]}) << '\n';
+    };
+    heading(group);
+    for (const auto& item : kMenu) {
+        if (item.key.empty()) {
+            heading(++group);
+            continue;
+        }
+        const bool disabled = !login.logged_in() && needs_login(item.key);
+        const std::string key = style::pad(std::string{item.key}, 4, true);
+        const std::string cell = disabled ? style::dim(key + "  " + std::string{item.label})
+                                          : style::bold(key) + "  " + std::string{item.label};
+        std::cout << style::pad(cell, (kMenuWidth - 2) / 2, false);
+        if (++column == 2) {
+            std::cout << '\n';
+            column = 0;
+        }
+    }
+    if (column == 1) std::cout << '\n';
+    std::cout << '\n' << style::bold(style::pad("0", 4, true)) << "  Quit"
+              << style::dim("        Type a number. Press Enter on its own to see this menu again.") << '\n';
+}
+
+void print_prompt(const Session& login) {
+    namespace style = ui::style;
+    std::cout << '\n' << (login.logged_in() ? style::green(*login.username) : style::dim("guest"))
+              << style::dim(" (Enter = menu)") << ' ' << style::paint("1;36", "›") << ' ' << std::flush;
+}
+
 void print_menu(const Session& login) {
+    if (ui::style::fancy()) {
+        print_fancy_menu(login);
+        print_prompt(login);
+        return;
+    }
     std::cout << "\n=== stocknet ===\n"
               << "Session: " << (login.logged_in() ? *login.username : std::string{"(logged out)"}) << '\n';
     for (const auto& item : kMenu) {
@@ -91,21 +154,43 @@ int main() {
         Session login;
 
         const int version = database.server_version();
-        std::cout << "Connected to database \"" << database.dbname() << "\" as \""
+        if (ui::style::fancy()) {
+            std::cout << ui::style::dim("Connected to \"" + std::string{database.dbname()} + "\" as \"" +
+                                        std::string{database.username()} + "\", PostgreSQL " +
+                                        std::to_string(version / 10000) + "." + std::to_string(version % 10000))
+                      << '\n';
+        } else {
+            std::cout << "Connected to database \"" << database.dbname() << "\" as \""
                   << database.username() << "\"\n"
                   << "PostgreSQL server version " << version / 10000 << '.' << version % 10000
                   << " (" << version << ")\n";
+        }
 
+        // In an interactive terminal the full menu shows only at the start and
+        // when asked for (Enter), so each result stays on screen.
+        const bool interactive = ui::style::interactive();
+        bool show_menu = true;
         std::string choice;
         while (true) {
-            print_menu(login);
+            if (show_menu) {
+                print_menu(login);
+            } else {
+                print_prompt(login);
+            }
             if (!std::getline(std::cin, choice)) break;
+            if (interactive) choice = ui::input::trim(choice);
             if (choice == "0" || choice == "q") break;
+            if (interactive && choice.empty()) {
+                show_menu = true;
+                continue;
+            }
 
+            show_menu = !interactive;
             if (const MenuItem* item = find_item(choice)) {
+                if (interactive) std::cout << ui::style::dim("── " + std::string{item->label} + " ──") << '\n';
                 item->action(database, login);
             } else {
-                std::cout << "Unknown option: " << choice << '\n';
+                ui::style::fail(std::cout, "Unknown option: " + choice);
             }
         }
     } catch (const std::exception& error) {

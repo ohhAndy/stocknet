@@ -1,20 +1,16 @@
 #include "ui/ui.hpp"
 
+#include <cstdio>
 #include <iomanip>
 #include <iostream>
 
 #include "db/db.hpp"
 #include "ui/input.hpp"
+#include "ui/style.hpp"
 
 namespace stocknet::ui::portfolio {
 
 namespace {
-
-std::optional<int> prompt_portfolio_id(const std::string& message, std::istream& input, std::ostream& screen) {
-    const auto number = input::parse_int(input::trim(prompt_line(message, input, screen)));
-    if (!number) screen << "Invalid portfolio ID.\n";
-    return number;
-}
 
 const char* describe(db::TxStatus status) {
     switch (status) {
@@ -30,10 +26,41 @@ const char* describe(db::TxStatus status) {
     return "Failed.";
 }
 
+double number_of(const std::string& text) {
+    return text.empty() ? 0.0 : std::stod(text);
+}
+
+std::string cents(double value) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.2f", value);
+    return text;
+}
+
+std::optional<db::PortfolioRow> find_portfolio(pqxx::connection& database, const Session& login, int number) {
+    for (auto& row : db::list_portfolios(database, *login.username)) {
+        if (row.portfolio_id == number) return row;
+    }
+    return std::nullopt;
+}
+
+// After a cash change in a terminal, show the new balance.
+void show_cash(pqxx::connection& database, const Session& login, int number, std::ostream& screen) {
+    if (!style::fancy()) return;
+    if (const auto row = find_portfolio(database, login, number)) {
+        style::info(screen, "Cash in " + style::bold(row->name) + " is now " + style::money(row->cash) + ".");
+    }
+}
+
 void report_trade(const char* verb, const std::string& symbol, int quantity,
                   const db::TradeResult& result, std::ostream& screen) {
     if (result.status != db::TxStatus::Ok) {
-        screen << describe(result.status) << '\n';
+        style::fail(screen, describe(result.status));
+        return;
+    }
+    if (style::fancy()) {
+        style::ok(screen, std::string{verb} + ' ' + std::to_string(quantity) + ' ' + style::bold(symbol) + " at " +
+                              style::price(result.price) + " (close of " + result.price_date + "), total " +
+                              style::money(result.total) + ".");
         return;
     }
     screen << verb << ' ' << quantity << ' ' << symbol << " at " << result.price
@@ -43,12 +70,12 @@ void report_trade(const char* verb, const std::string& symbol, int quantity,
 void trade(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen, bool buying) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_portfolio_id("Portfolio ID: ", input, screen);
+    const auto number = pick_portfolio(database, login, "Portfolio ID: ", input, screen);
     if (!number) return;
     const std::string symbol = input::normalize_symbol(prompt_line("Symbol: ", input, screen));
     const auto quantity = input::parse_positive_int(input::trim(prompt_line("Shares: ", input, screen)));
     if (!quantity) {
-        screen << "Shares must be a positive whole number.\n";
+        style::fail(screen, "Shares must be a positive whole number.");
         return;
     }
 
@@ -59,6 +86,31 @@ void trade(pqxx::connection& database, const Session& login, std::istream& input
         report_trade("Sold", symbol, *quantity,
                      db::sell_stock(database, *login.username, *number, symbol, *quantity), screen);
     }
+    show_cash(database, login, *number, screen);
+}
+
+void print_holdings_table(const db::PortfolioRow& portfolio, const std::vector<db::HoldingRow>& holdings,
+                          std::ostream& screen) {
+    const double total = number_of(portfolio.total_value);
+    auto weight = [&](double value) {
+        if (total <= 0) return std::string{};
+        char text[16];
+        std::snprintf(text, sizeof text, "%5.1f%% ", value / total * 100.0);
+        return std::string{text} + style::cyan(style::bar(value / total, 12));
+    };
+
+    style::heading(screen, portfolio.name + " (#" + std::to_string(portfolio.portfolio_id) + ")",
+                   "valued at each stock's latest close");
+    style::Table table{{"Symbol", "Shares", "Last close", "As of", "Market value", "Weight"},
+                       {false, true, true, false, true, false}, {}, {}};
+    for (const auto& row : holdings) {
+        table.rows.push_back({style::bold(row.symbol), std::to_string(row.shares), style::price(row.last_close),
+                              row.last_date.empty() ? "n/a" : row.last_date, style::money(row.market_value),
+                              weight(number_of(row.market_value))});
+    }
+    table.footer.push_back({"Cash", "", "", "", style::money(portfolio.cash), weight(number_of(portfolio.cash))});
+    table.footer.push_back({style::bold("Total"), "", "", "", style::bold(style::money(portfolio.total_value)), ""});
+    table.print(screen);
 }
 
 } // namespace
@@ -68,15 +120,15 @@ void create_portfolio(pqxx::connection& database, const Session& login, std::ist
 
     const std::string title = input::trim(prompt_line("Portfolio name: ", input, screen));
     if (title.empty()) {
-        screen << "Portfolio name is required.\n";
+        style::fail(screen, "Portfolio name is required.");
         return;
     }
     const auto number = db::create_portfolio(database, *login.username, title);
     if (!number) {
-        screen << "Could not create portfolio (duplicate name or invalid input).\n";
+        style::fail(screen, "Could not create portfolio (duplicate name or invalid input).");
         return;
     }
-    screen << "Created portfolio #" << *number << ".\n";
+    style::ok(screen, "Created portfolio #" + std::to_string(*number) + ".");
 }
 
 void show_portfolios(pqxx::connection& database, const Session& login, std::ostream& screen) {
@@ -84,7 +136,23 @@ void show_portfolios(pqxx::connection& database, const Session& login, std::ostr
 
     const auto items = db::list_portfolios(database, *login.username);
     if (items.empty()) {
-        screen << "No portfolios.\n";
+        style::info(screen, "No portfolios.");
+        return;
+    }
+    if (style::fancy()) {
+        style::heading(screen, "Your portfolios", "stocks valued at their latest close");
+        style::Table table{{"#", "Name", "Cash", "Stocks", "Total"}, {true, false, true, true, true}, {}, {}};
+        double cash = 0, stocks = 0, total = 0;
+        for (const auto& item : items) {
+            table.rows.push_back({std::to_string(item.portfolio_id), style::bold(item.name), style::money(item.cash),
+                                  style::money(item.stock_value), style::money(item.total_value)});
+            cash += number_of(item.cash);
+            stocks += number_of(item.stock_value);
+            total += number_of(item.total_value);
+        }
+        table.footer.push_back({"", style::bold("All"), style::money(cents(cash)), style::money(cents(stocks)),
+                                style::bold(style::money(cents(total)))});
+        table.print(screen);
         return;
     }
     screen << "Portfolios (stock value at latest close):\n";
@@ -99,15 +167,21 @@ void show_portfolios(pqxx::connection& database, const Session& login, std::ostr
 void show_holdings(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_portfolio_id("Portfolio ID: ", input, screen);
+    const auto number = pick_portfolio(database, login, "Portfolio ID: ", input, screen);
     if (!number) return;
     const auto holdings = db::get_holdings(database, *login.username, *number);
     if (!holdings) {
-        screen << describe(db::TxStatus::NotFound) << '\n';
+        style::fail(screen, describe(db::TxStatus::NotFound));
         return;
     }
+    if (style::fancy()) {
+        if (const auto portfolio = find_portfolio(database, login, *number)) {
+            print_holdings_table(*portfolio, *holdings, screen);
+            return;
+        }
+    }
     if (holdings->empty()) {
-        screen << "No holdings.\n";
+        style::info(screen, "No holdings.");
         return;
     }
     screen << std::left << std::setw(8) << "Symbol" << std::right << std::setw(10) << "Shares"
@@ -124,33 +198,49 @@ void show_holdings(pqxx::connection& database, const Session& login, std::istrea
 void deposit(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_portfolio_id("Portfolio ID: ", input, screen);
+    const auto number = pick_portfolio(database, login, "Portfolio ID: ", input, screen);
     if (!number) return;
     const std::string amount = input::trim(prompt_line("Amount to deposit: ", input, screen));
     const auto status = db::deposit_cash(database, *login.username, *number, amount);
-    screen << (status == db::TxStatus::Ok ? "Deposited." : describe(status)) << '\n';
+    if (status != db::TxStatus::Ok) {
+        style::fail(screen, describe(status));
+        return;
+    }
+    style::ok(screen, "Deposited.");
+    show_cash(database, login, *number, screen);
 }
 
 void withdraw(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_portfolio_id("Portfolio ID: ", input, screen);
+    const auto number = pick_portfolio(database, login, "Portfolio ID: ", input, screen);
     if (!number) return;
     const std::string amount = input::trim(prompt_line("Amount to withdraw: ", input, screen));
     const auto status = db::withdraw_cash(database, *login.username, *number, amount);
-    screen << (status == db::TxStatus::Ok ? "Withdrew." : describe(status)) << '\n';
+    if (status != db::TxStatus::Ok) {
+        style::fail(screen, describe(status));
+        return;
+    }
+    style::ok(screen, "Withdrew.");
+    show_cash(database, login, *number, screen);
 }
 
 void transfer(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto from = prompt_portfolio_id("From portfolio ID: ", input, screen);
+    const auto from = pick_portfolio(database, login, "From portfolio ID: ", input, screen);
     if (!from) return;
-    const auto to = prompt_portfolio_id("To portfolio ID: ", input, screen);
+    const auto to = pick_portfolio(database, login, "To portfolio ID: ", input, screen, false);
     if (!to) return;
     const std::string amount = input::trim(prompt_line("Amount to transfer: ", input, screen));
     const auto status = db::transfer_cash(database, *login.username, *from, *to, amount);
-    screen << (status == db::TxStatus::Ok ? "Transferred." : describe(status)) << '\n';
+    if (status != db::TxStatus::Ok) {
+        style::fail(screen, describe(status));
+        return;
+    }
+    style::ok(screen, "Transferred.");
+    show_cash(database, login, *from, screen);
+    show_cash(database, login, *to, screen);
 }
 
 void buy(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
@@ -164,14 +254,14 @@ void sell(pqxx::connection& database, const Session& login, std::istream& input,
 void show_history(pqxx::connection& database, const Session& login, std::istream& input, std::ostream& screen) {
     if (!require_login(login, screen)) return;
 
-    const auto number = prompt_portfolio_id("Portfolio ID: ", input, screen);
+    const auto number = pick_portfolio(database, login, "Portfolio ID: ", input, screen);
     if (!number) return;
     const std::string limit_text = input::trim(prompt_line("How many (blank = 20): ", input, screen));
     int limit = 20;
     if (!limit_text.empty()) {
         const auto parsed = input::parse_positive_int(limit_text);
         if (!parsed) {
-            screen << "Invalid count.\n";
+            style::fail(screen, "Invalid count.");
             return;
         }
         limit = *parsed;
@@ -179,11 +269,28 @@ void show_history(pqxx::connection& database, const Session& login, std::istream
 
     const auto rows = db::list_transactions(database, *login.username, *number, limit);
     if (!rows) {
-        screen << describe(db::TxStatus::NotFound) << '\n';
+        style::fail(screen, describe(db::TxStatus::NotFound));
         return;
     }
     if (rows->empty()) {
-        screen << "No transactions.\n";
+        style::info(screen, "No transactions.");
+        return;
+    }
+    if (style::fancy()) {
+        style::heading(screen, "Transactions", "newest first");
+        style::Table table{{"#", "When", "Action", "Details", "Cash"}, {true, false, false, false, true}, {}, {}};
+        for (const auto& row : *rows) {
+            std::string details;
+            if (!row.symbol.empty()) {
+                details = std::to_string(row.quantity) + ' ' + style::bold(row.symbol) + " @ " + style::price(row.price);
+            }
+            if (row.other_portfolio_id) {
+                details = (row.action == "TRANSFER_IN" ? "from #" : "to #") + std::to_string(*row.other_portfolio_id);
+            }
+            table.rows.push_back({std::to_string(row.transaction_id), row.created_at.substr(0, 16), row.action, details,
+                                  style::signed_money(row.cash_delta)});
+        }
+        table.print(screen);
         return;
     }
     screen << "Transactions (newest first):\n";
