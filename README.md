@@ -25,7 +25,29 @@ docs/SQL_REFERENCE.md  the SQL behind each menu option
 
 - A C++20 compiler (g++ 10+ or clang++ 13+)
 - PostgreSQL 19 (assumed at `/data/pg19`)
-- libpqxx and libpq (linked with `-lpqxx -lpq`)
+- libpqxx 7.x built as C++20, and libpq (linked with `-lpqxx -lpq`)
+
+libpqxx must be compiled with the same C++ standard as the app. Ubuntu's
+`libpqxx-dev` package is built as C++17, and linking it into this C++20 app
+crashes with `free(): double free detected` when the connection closes. Build
+libpqxx yourself instead (no sudo needed; installs into `~/pqxx`):
+
+```sh
+git clone --branch 7.10.0 --depth 1 https://github.com/jtv/libpqxx.git ~/libpqxx
+cd ~/libpqxx
+./configure --prefix="$HOME/pqxx" CXXFLAGS="-std=c++20 -O2" \
+  --disable-documentation \
+  --with-postgres-include=/data/pg19/include --with-postgres-lib=/data/pg19/lib
+make -j"$(nproc)" && make install
+```
+
+Then build stocknet with it. Set the flags before `make`, as environment
+variables, so the Makefile appends its own `/data/pg19` paths to them:
+
+```sh
+CPPFLAGS="-I$HOME/pqxx/include" LDFLAGS="-L$HOME/pqxx/lib" make
+ldd bin/stocknet | grep pqxx || echo "OK: libpqxx is built in"
+```
 
 ## Build
 
