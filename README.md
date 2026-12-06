@@ -32,12 +32,14 @@ docs/UI_APPENDIX.md    report appendix: interface improvements
 libpqxx must be compiled with the same C++ standard as the app. Ubuntu's
 `libpqxx-dev` package is built as C++17, and linking it into this C++20 app
 crashes with `free(): double free detected` when the connection closes. Build
-libpqxx yourself instead (no sudo needed; installs into `~/pqxx`):
+libpqxx yourself instead. On the course VM it lives in `/data/pqxx`, next to
+PostgreSQL, so both partners can build with it:
 
 ```sh
 git clone --branch 7.10.0 --depth 1 https://github.com/jtv/libpqxx.git ~/libpqxx
 cd ~/libpqxx
-./configure --prefix="$HOME/pqxx" CXXFLAGS="-std=c++20 -O2" \
+sudo install -d -o "$USER" -g stocknet -m 2775 /data/pqxx
+./configure --prefix=/data/pqxx CXXFLAGS="-std=c++20 -O2" \
   --disable-documentation \
   --with-postgres-include=/data/pg19/include --with-postgres-lib=/data/pg19/lib
 make -j"$(nproc)" && make install
@@ -47,9 +49,26 @@ Then build stocknet with it. Set the flags before `make`, as environment
 variables, so the Makefile appends its own `/data/pg19` paths to them:
 
 ```sh
-CPPFLAGS="-I$HOME/pqxx/include" LDFLAGS="-L$HOME/pqxx/lib" make
+CPPFLAGS="-I/data/pqxx/include" LDFLAGS="-L/data/pqxx/lib" make
 ldd bin/stocknet | grep pqxx || echo "OK: libpqxx is built in"
 ```
+
+## Shared setup on the VM
+
+The project lives in `/data/stocknet`, owned by the `stocknet` group so both
+partners can edit and build it. Home folders are private, so don't keep it
+there. Each partner, once:
+
+```sh
+git config --global --add safe.directory /data/stocknet
+sudo -u postgres /data/pg19/bin/createuser -s "$USER"   # own database login
+cat >> ~/.bashrc <<'EOF'
+umask 002
+export PATH=/data/pg19/bin:$PATH PGDATABASE=stocknet PGUSER=$USER
+EOF
+```
+
+Then log out and back in.
 
 ## Build
 
